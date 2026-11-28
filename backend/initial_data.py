@@ -9,7 +9,7 @@ INITIAL_USERS = [
         "avatar_url": "https://api.dicebear.com/7.x/bottts/svg?seed=reyvell",
         "modalidad": "Solo io",
         "puedo_dar_casa": 1,
-        "puedo_dar_coche": 0
+        "puedo_dar_coche": 1
     },
     {
         "email": "titorvc08@gmail.com",
@@ -177,6 +177,16 @@ INITIAL_MOVIES = [
 ]
 
 INITIAL_CARS = [
+    {
+        "driver_email": "reyvelljk87@gmail.com",
+        "driver_name": "Reyvell",
+        "car_model": "Vehículo de Reyvell (por configurar)",
+        "total_seats": 4,
+        "departure_zone": "Por confirmar",
+        "departure_time": "Por confirmar",
+        "has_trunk_space": 1,
+        "notes": "Coche de Reyvell con espacio para 4 pasajeros (editable por el conductor)."
+    },
     {
         "driver_email": "danielitoestabonito16@gmail.com",
         "driver_name": "Danielito",

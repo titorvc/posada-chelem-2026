@@ -95,8 +95,35 @@ def fetch_chelem_weather() -> dict | None:
         return None
 
 
-def estimate_cost_mxn(item_name: str) -> int:
-    n = (item_name or "").lower()
+NON_EDIBLE_RE = re.compile(
+    r"laptop|computadora|pc|macbook|equipo\s*de\s*sonido|bocina|parlante|altavoz|audio|"
+    r"amplificador|mezcladora|micr[oó]fono|proyector|pantalla|televisi[oó]n|\btv\b|monitor|"
+    r"nintendo|switch|playstation|\bps[45]\b|xbox|consola|control(es)?|mando(s)?|joystick|"
+    r"cable|hdmi|extensi[oó]n|multicontacto|regulador|cargador|adaptador|hielera|silla|mesa|"
+    r"toldo|sombrilla|asador|parrilla|pinzas|juego\s*de\s*mesa|cartas|baraja|jenga|\buno\b|"
+    r"pelota|bal[oó]n|c[aá]mara|tripi[eé]|l[aá]mpara|linterna|ventilador|cobija|sleeping|"
+    r"tienda\s*de\s*campa[ñn]a|toalla|yeti|termo|guitarra|instrumento",
+    re.IGNORECASE,
+)
+
+
+def is_non_edible_item(item_or_name) -> bool:
+    if isinstance(item_or_name, dict):
+        if item_or_name.get("isNonEdible") is True:
+            return True
+        if item_or_name.get("isNonEdible") is False:
+            return False
+        name = item_or_name.get("name") or ""
+    else:
+        name = str(item_or_name or "")
+    return bool(NON_EDIBLE_RE.search(name))
+
+
+def estimate_cost_mxn(item_name) -> int:
+    if is_non_edible_item(item_name):
+        return 0
+    raw = item_name.get("name") if isinstance(item_name, dict) else item_name
+    n = (raw or "").lower()
     if re.search(r"carne|arrachera|rib|sirloin|bistec|pastor|cochinita|costilla", n):
         return 950
     if re.search(r"pizza", n):

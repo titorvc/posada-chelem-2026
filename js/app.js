@@ -97,9 +97,24 @@ const DEFAULT_ADDITIONALS = [
   { id: "add_carbon",    name: "Carbón y encendedor",         qtyHint: "~6 kg (2 bolsas) + encendedor",          targetQty: 1, claimers: [] }
 ];
 
-// Estimación de costo total en MXN para 13 personas por tipo de insumo
-function estimateTotalCostMXNFor13(itemName) {
-  const n = (itemName || "").toLowerCase();
+// Detector de insumos NO comestibles / equipo de préstamo (no cuentan como gasto: $0 MXN)
+const NON_EDIBLE_REGEX = /laptop|computadora|pc|macbook|equipo\s*de\s*sonido|bocina|parlante|altavoz|audio|amplificador|mezcladora|micr[oó]fono|proyector|pantalla|televisi[oó]n|\btv\b|monitor|nintendo|switch|playstation|\bps[45]\b|xbox|consola|control(es)?|mando(s)?|joystick|cable|hdmi|extensi[oó]n|multicontacto|regulador|cargador|adaptador|hielera|silla|mesa|toldo|sombrilla|asador|parrilla|pinzas|juego\s*de\s*mesa|cartas|baraja|jenga|uno\b|pelota|bal[oó]n|c[aá]mara|tripi[eé]|l[aá]mpara|linterna|ventilador|cobija|sleeping|tienda\s*de\s*campa[ñn]a|toalla|yeti|termo|guitarra|instrumento/i;
+
+function isNonEdibleItem(itemOrName) {
+  if (!itemOrName) return false;
+  if (typeof itemOrName === "object") {
+    if (itemOrName.isNonEdible === true) return true;
+    if (itemOrName.isNonEdible === false) return false;
+    return NON_EDIBLE_REGEX.test(itemOrName.name || "");
+  }
+  return NON_EDIBLE_REGEX.test(String(itemOrName));
+}
+
+// Estimación de costo total en MXN para 13 personas por tipo de insumo (equipo/no comestible = $0)
+function estimateTotalCostMXNFor13(itemOrName) {
+  if (isNonEdibleItem(itemOrName)) return 0;
+  const rawName = typeof itemOrName === "object" ? (itemOrName.name || "") : (itemOrName || "");
+  const n = rawName.toLowerCase();
   if (/carne|arrachera|rib|sirloin|bistec|pastor|cochinita|costilla/.test(n)) return 950;
   if (/pizza/.test(n)) return 780;
   if (/hamburguesa|carne molida/.test(n)) return 650;
@@ -162,6 +177,7 @@ let attendeesList = [];
 let carsList = [];
 let collaborations = [];
 let additionalsList = [];
+let expensesList = [];
 let pusioRobot = null;
 let editingTarget = "user"; // "user" o "pusio"
 let studioOriginalState = null; // Snapshot al abrir el estudio para descartar si no guarda
@@ -1121,6 +1137,11 @@ async function syncFetchFromCloud() {
         localStorage.setItem("posada_additionals_v10", JSON.stringify(additionalsList));
       }
 
+      if (Array.isArray(cloud.expenses)) {
+        expensesList = cloud.expenses;
+        localStorage.setItem("posada_expenses_v10", JSON.stringify(expensesList));
+      }
+
       if (cloud.pusioRobot) {
         pusioRobot = cloud.pusioRobot;
         localStorage.setItem("posada_pusio_robot_v10", JSON.stringify(pusioRobot));
@@ -1151,6 +1172,9 @@ async function syncFetchFromCloud() {
       if (sanitizeAttendeeNames()) {
         needsCloudCleanup = true;
       }
+      if (ensureReyvellCar()) {
+        needsCloudCleanup = true;
+      }
 
       renderAll();
       if (needsCloudCleanup) {
@@ -1173,6 +1197,7 @@ async function flushCloudPushNow(isUnload = false) {
         cars: carsList,
         collabs: collaborations,
         additionals: additionalsList,
+        expenses: expensesList,
         pusioRobot: pusioRobot,
         pusioContest: pusioContest,
         lastUpdated: Date.now()
@@ -1265,6 +1290,18 @@ function loadState() {
     additionalsList = JSON.parse(JSON.stringify(DEFAULT_ADDITIONALS));
   }
 
+  const savedExpenses = localStorage.getItem("posada_expenses_v10");
+  if (savedExpenses) {
+    try {
+      const parsedExp = JSON.parse(savedExpenses);
+      expensesList = Array.isArray(parsedExp) ? parsedExp : [];
+    } catch (e) {
+      expensesList = [];
+    }
+  } else {
+    expensesList = [];
+  }
+
   const savedSessionEmail = getSavedSessionEmail();
   if (savedSessionEmail) {
     currentUser = attendeesList.find(u => u.email.toLowerCase() === savedSessionEmail.toLowerCase()) || null;
@@ -1287,6 +1324,7 @@ function loadState() {
 
   stripAdditionalsFromCollabs();
   sanitizeAttendeeNames();
+  ensureReyvellCar();
 
   // Cargar estado actualizado desde la nube Supabase de inmediato
   syncFetchFromCloud();
@@ -1298,6 +1336,7 @@ function saveState(immediateCloud = false) {
   localStorage.setItem("posada_cars_v10", JSON.stringify(carsList));
   localStorage.setItem("posada_collabs_v10", JSON.stringify(collaborations));
   localStorage.setItem("posada_additionals_v10", JSON.stringify(additionalsList));
+  localStorage.setItem("posada_expenses_v10", JSON.stringify(expensesList));
   if (currentUser) {
     setSavedSessionEmail(currentUser.email);
   }
@@ -1331,6 +1370,10 @@ function renderAll() {
   renderAgendaBoards();
   renderAdditionalsSection();
   renderDynamicTimeline();
+  renderExpensesSection();
+  if (typeof renderVisualSummarySection === "function") {
+    renderVisualSummarySection();
+  }
   renderRobotStudio();
   renderWhosGoing();
   renderQuickNavBar();
@@ -1345,11 +1388,11 @@ function setActiveQuickNavTarget(targetId) {
 function initQuickNavScrollSpy() {
   if (typeof IntersectionObserver === "undefined") return;
   const targets = [
-    "colAttendees",
-    "equityBoardSection",
-    "plansIntroAnchor",
-    "additionalsSection",
-    "timelineSectionAnchor"
+    "peopleProgressSection",
+    "caravanSection",
+    "activitiesSection",
+    "expensesSection",
+    "visualSummarySection"
   ];
   const observer = new IntersectionObserver((entries) => {
     entries.forEach(entry => {
@@ -1369,34 +1412,29 @@ function initQuickNavScrollSpy() {
 }
 
 function jumpToSection(elementId) {
-  if (window.innerWidth <= 1024) {
-    if (elementId === "colAttendees") {
-      const tabBtn = document.querySelector('[data-mobile-tab="tab-attendees"]');
-      if (tabBtn) tabBtn.click();
-    } else if (elementId === "colTransport") {
-      const tabBtn = document.querySelector('[data-mobile-tab="tab-transport"]');
-      if (tabBtn) tabBtn.click();
-    } else if (elementId === "colPusio") {
-      const tabBtn = document.querySelector('[data-mobile-tab="tab-pusio"]');
-      if (tabBtn) tabBtn.click();
-    }
-  }
   const el = document.getElementById(elementId);
   if (!el) return;
   setActiveQuickNavTarget(elementId);
   el.scrollIntoView({ behavior: "smooth", block: "start" });
 }
 
+function togglePusioChat(forceState) {
+  const panel = document.getElementById("pusioFloatingChat");
+  const btn = document.getElementById("btnTogglePusioChat");
+  if (!panel) return;
+  const shouldOpen = typeof forceState === "boolean" ? forceState : panel.classList.contains("hidden");
+  panel.classList.toggle("hidden", !shouldOpen);
+  if (btn) btn.setAttribute("aria-expanded", shouldOpen ? "true" : "false");
+  if (shouldOpen) {
+    renderDynamicSparks();
+    const input = document.getElementById("agendaProposalInput");
+    if (input) setTimeout(() => input.focus(), 120);
+  }
+}
+
 function focusPusioWithPrompt(prefix = "") {
-  if (window.innerWidth <= 1024) {
-    const tabBtn = document.querySelector('[data-mobile-tab="tab-pusio"]');
-    if (tabBtn) tabBtn.click();
-  }
-  const pusioCard = document.getElementById("colPusio");
+  togglePusioChat(true);
   const input = document.getElementById("agendaProposalInput");
-  if (pusioCard) {
-    pusioCard.scrollIntoView({ behavior: "smooth", block: "center" });
-  }
   setTimeout(() => {
     if (input) {
       if (prefix && !input.value.trim()) {
@@ -1404,7 +1442,7 @@ function focusPusioWithPrompt(prefix = "") {
       }
       input.focus();
     }
-  }, 260);
+  }, 140);
 }
 
 function jumpToPlanFromTimeline(collabId) {
@@ -1424,39 +1462,24 @@ function jumpToPlanFromTimeline(collabId) {
 
 function renderQuickNavBar() {
   const attEl = document.getElementById("qnAttendCount");
+  const carsEl = document.getElementById("qnCarsCount");
   const eqEl = document.getElementById("qnEquityPct");
   const plansEl = document.getElementById("qnPlansCount");
-  const basicsEl = document.getElementById("qnBasicsCount");
-  const mobAttBadge = document.getElementById("mobTabAttendBadge");
-  const mobCarsBadge = document.getElementById("mobTabCarsBadge");
+  const expEl = document.getElementById("qnExpensesTotal");
 
-  const totalAtt = (attendeesList || []).length;
+  const fin = computePosadaFinanceAndTiers();
+  const totalAtt = (attendeesList || []).length || 13;
   const confirmedAtt = (attendeesList || []).filter(u => u.attendance === "confirmed").length;
-  if (attEl) attEl.textContent = `${confirmedAtt}/${totalAtt || 13}`;
-  if (mobAttBadge) mobAttBadge.textContent = `${confirmedAtt}/${totalAtt || 13}`;
-  if (mobCarsBadge) mobCarsBadge.textContent = `${(carsList || []).length}/4`;
+  if (attEl) attEl.textContent = `${confirmedAtt}/${totalAtt}`;
+
+  const totalCarSeats = (carsList || []).reduce((acc, c) => acc + (Number(c.seats) || 0) + 1, 0);
+  if (carsEl) carsEl.textContent = `${totalCarSeats}/${totalAtt}`;
 
   if (plansEl) plansEl.textContent = String((collaborations || []).length);
 
-  const adds = Array.isArray(additionalsList) ? additionalsList : [];
-  const readyAdds = adds.filter(it => getItemClaimers(it).length >= Math.max(1, Number(it.targetQty) || 1)).length;
-  if (basicsEl) basicsEl.textContent = `${readyAdds}/${adds.length}`;
-
-  let totalSlots = 0;
-  let filledSlots = 0;
-  (collaborations || []).forEach(c => {
-    (c.items || []).forEach(it => {
-      totalSlots += 1;
-      if (getItemClaimers(it).length > 0) filledSlots += 1;
-    });
-  });
-  adds.forEach(a => {
-    const qty = Math.max(1, Number(a.targetQty) || 1);
-    totalSlots += qty;
-    filledSlots += Math.min(getItemClaimers(a).length, qty);
-  });
-  const pct = totalSlots > 0 ? Math.min(100, Math.round((filledSlots / totalSlots) * 100)) : 0;
-  if (eqEl) eqEl.textContent = `${pct}%`;
+  const totalSpend = fin.hasRealExpenses ? fin.totalCommunityReal : fin.totalEstimatedConsumables;
+  if (expEl) expEl.textContent = `$${totalSpend}`;
+  if (eqEl) eqEl.textContent = `${fin.progressPct}%`;
 }
 
 function renderMySummary() {
@@ -2030,74 +2053,111 @@ function renderSummaryPanel() {
     });
   }
 
-  // 1. Lado izquierdo: Avatares con estados de color (azul/visto al entrar, verde/amarillo/rojo por asistencia, dorado VIP)
+  // 1. Gente & Progreso Unificado (Escala Épica tipo videojuegos)
+  const fin = computePosadaFinanceAndTiers();
+  const tierColorMap = {
+    leader: "#DC2626",
+    pillar: "#D97706",
+    booster: "#7C3AED",
+    active: "#2563EB",
+    pending: "#94A3B8",
+    declined: "#94A3B8"
+  };
+
+  const pctEl = document.getElementById("equityGlobalPct");
+  const metaEl = document.getElementById("equityGlobalMeta");
+  const fillEl = document.getElementById("equityGlobalFill");
+  if (pctEl) pctEl.textContent = `${fin.progressPct}%`;
+  if (metaEl) metaEl.textContent = `${fin.filledSlots}/${fin.totalSlots} cubiertos`;
+  if (fillEl) fillEl.style.width = `${fin.progressPct}%`;
+
+  const kpiStrip = document.getElementById("equityKpiStrip");
+  if (kpiStrip) {
+    const confirmedCount = (attendeesList || []).filter(u => u.attendance === "confirmed").length;
+    const totalSeats = (carsList || []).reduce((acc, c) => acc + (Number(c.seats) || 0) + 1, 0);
+    const missingSlots = Math.max(0, fin.totalSlots - fin.filledSlots);
+    const shareLabel = fin.hasRealExpenses ? "Cuota justa" : "Cuota est.";
+    kpiStrip.innerHTML = `
+      <button type="button" class="eq-kpi-chip is-action" onclick="setAttendeeFilter('confirmed')">
+        <span>Confirmados</span><strong>${confirmedCount}/${(attendeesList || []).length || 13}</strong>
+      </button>
+      <button type="button" class="eq-kpi-chip is-action" onclick="jumpToSection('caravanSection')">
+        <span>Asientos auto</span><strong>${totalSeats}/13 &rarr;</strong>
+      </button>
+      <button type="button" class="eq-kpi-chip is-action" onclick="jumpToSection('expensesSection')">
+        <span>${shareLabel}</span><strong>$${fin.referenceShare} MXN &rarr;</strong>
+      </button>
+      <button type="button" class="eq-kpi-chip is-action ${missingSlots > 0 ? "is-alert" : "is-done"}" onclick="setResponsibilityFilter('unclaimed'); jumpToSection('activitiesSection')">
+        <span>${missingSlots > 0 ? "Sin responsable" : "Todo cubierto"}</span>
+        <strong>${missingSlots > 0 ? `${missingSlots} &rarr;` : "100%"}</strong>
+      </button>
+    `;
+  }
+
   const avatarsGrid = document.getElementById("summaryAvatarsGrid");
   if (avatarsGrid) {
     avatarsGrid.innerHTML = "";
+    const memberByEmail = {};
+    (fin.members || []).forEach(m => {
+      memberByEmail[(m.user.email || "").toLowerCase()] = m;
+    });
+
+    const tierOrder = { leader: 0, pillar: 1, booster: 2, active: 3, pending: 4, declined: 5 };
     const filteredAttendees = (attendeesList || []).filter(person => {
       if (attendeeFilter === "confirmed") return person.attendance === "confirmed";
       if (attendeeFilter === "pending") return person.attendance !== "confirmed" && person.attendance !== "declined";
       return true;
+    }).sort((a, b) => {
+      const ma = memberByEmail[(a.email || "").toLowerCase()];
+      const mb = memberByEmail[(b.email || "").toLowerCase()];
+      const oa = ma ? (tierOrder[ma.tierKey] ?? 4) : 4;
+      const ob = mb ? (tierOrder[mb.tierKey] ?? 4) : 4;
+      if (oa !== ob) return oa - ob;
+      return ((mb && mb.score) || 0) - ((ma && ma.score) || 0);
     });
 
     if (filteredAttendees.length === 0) {
       avatarsGrid.innerHTML = `<div style="grid-column:1/-1; text-align:center; padding:18px 10px; font-size:0.78rem; color:var(--ink-secondary); border:1px dashed var(--border-hover); border-radius:12px;">Nadie en este filtro todavía. <button type="button" class="btn btn-secondary btn-sm" style="margin-left:6px; padding:3px 10px; font-size:0.72rem;" onclick="setAttendeeFilter('all')">Ver todos</button></div>`;
     }
 
+    const maxScore = Math.max(1, ...(fin.members || []).filter(x => x.tierKey !== "declined").map(x => x.score || 0));
+
     filteredAttendees.forEach(person => {
-      const isMe = currentUser && currentUser.email.toLowerCase() === person.email.toLowerCase();
-      const hasSession = Boolean(person.pinHash || person.authUserId);
-      const isVIP = person.puedo_dar_coche === 1;
-      const att = person.attendance || (hasSession ? "seen" : "unanswered");
-
-      let statusClass = "status-unanswered";
-      let statusText = "Sin entrar";
-
-      // Si la persona nunca ha iniciado sesión ni configurado cuenta, permanece en gris (apagado)
-      if (!hasSession && !person.attendanceSetByUser) {
-        statusClass = "status-unanswered";
-        statusText = "Sin entrar";
-      } else if (att === "confirmed") {
-        statusClass = "status-confirmed";
-        statusText = "Confirmado";
-      } else if (att === "declined") {
-        statusClass = "status-declined";
-        statusText = "No voy";
-      } else if (att === "seen") {
-        statusClass = "status-seen";
-        statusText = "Visto";
-      } else {
-        statusClass = "status-pending";
-        statusText = "Pendiente";
-      }
-
-      if (isVIP) {
-        statusText = "Conductor VIP";
-      }
+      const em = (person.email || "").toLowerCase();
+      const m = memberByEmail[em] || { tierKey: "pending", tierLabel: "Pendiente", itemsCount: 0, effectiveSpend: 0, score: 0, isDriver: false };
+      const isMe = currentUser && currentUser.email.toLowerCase() === em;
+      const tierColor = tierColorMap[m.tierKey] || "#94A3B8";
+      const barPct = m.tierKey === "declined" ? 0 : Math.min(100, Math.round(((m.score || 0) / maxScore) * 100));
 
       const btn = document.createElement("button");
       btn.type = "button";
-      const loggedClass = isMe ? "is-logged-in" : "";
-      const vipClass = isVIP ? "is-vip" : "";
-      btn.className = `avatar-token ${statusClass} ${vipClass} ${loggedClass}`;
-      btn.title = `${person.name}: ${statusText}${isMe ? " (Tu sesión)" : ""}. Clic para ver su resumen visual.`;
+      btn.className = `epic-member-card is-${m.tierKey} ${isMe ? "is-me" : ""}`;
+      btn.title = `${person.name} • ${m.tierLabel}. Clic para ver detalle o personalizar.`;
       btn.onclick = () => openMemberSummaryModal(person.email || person.id);
 
-      // Render robot sin fondo (únicamente los íconos vectoriales)
       const svgIcon = renderRobotSVG(person.robot, null, null, true);
+      const spendText = m.effectiveSpend > 0 ? `$${m.effectiveSpend}` : (m.equipmentCount > 0 ? "Equipo $0" : "$0");
 
       btn.innerHTML = `
-        <div class="avatar-svg-wrap">
-          ${svgIcon}
-          ${isVIP ? '<span class="avatar-vip-badge">VIP</span>' : ''}
-          ${isMe ? '<span class="avatar-online-badge" title="Sesión activa"></span>' : ''}
+        <div class="epic-card-top">
+          <div class="epic-avatar-wrap">${svgIcon}</div>
+          <div class="epic-card-id">
+            <span class="epic-card-name">${person.name}${isMe ? " (Tú)" : ""}</span>
+            <span class="epic-card-tier-tag" style="color:${tierColor};">
+              <i class="tier-dot" style="background:${tierColor};"></i>${m.tierLabel}${m.isDriver ? " &bull; VIP" : ""}
+            </span>
+          </div>
         </div>
-        <span class="avatar-token-name">${person.name}${isMe ? ' (Tú)' : ''}</span>
-        <span class="avatar-token-status">${statusText}</span>
+        <div class="epic-card-metrics">
+          <span>${m.itemsCount} aporte${m.itemsCount === 1 ? "" : "s"}</span>
+          <strong>${spendText}</strong>
+        </div>
+        <div class="epic-card-bar">
+          <div class="epic-card-bar-fill" style="width:${barPct}%; background:${tierColor};"></div>
+        </div>
       `;
       avatarsGrid.appendChild(btn);
     });
-
   }
 
   // 2. Lado central: 5 siluetas de vehículos y medidor de capacidad para 13 participantes
@@ -2543,36 +2603,65 @@ function renderDynamicSparks() {
   const container = document.getElementById("sparksGridContainer");
   if (!container) return;
 
-  // Aprendizaje: detectar qué temas ya existen en el tablero de colaboraciones
+  const fin = computePosadaFinanceAndTiers();
+  const gapChips = [];
+
+  // 1. Brechas organizacionales en vivo
+  const activeAttendeesCount = fin.activeCount || 13;
+  const totalSeats = (carsList || []).reduce((acc, c) => acc + (Number(c.seats) || 0) + 1, 0);
+  if (totalSeats < activeAttendeesCount) {
+    const seatsMissing = activeAttendeesCount - totalSeats;
+    gapChips.push(`
+      <button type="button" class="spark-chip" onclick="togglePusioChat(false); jumpToSection('caravanSection');">
+        <span class="spark-dot dot-amber"></span>
+        <span>Faltan ${seatsMissing} asientos</span>
+      </button>
+    `);
+  }
+
+  const missingSlots = Math.max(0, (fin.totalSlots || 0) - (fin.filledSlots || 0));
+  if (missingSlots > 0) {
+    gapChips.push(`
+      <button type="button" class="spark-chip" onclick="togglePusioChat(false); setResponsibilityFilter('unclaimed'); jumpToSection('activitiesSection');">
+        <span class="spark-dot dot-coral"></span>
+        <span>${missingSlots} insumos sin responsable</span>
+      </button>
+    `);
+  }
+
+  const pendingGuests = (attendeesList || []).filter(u => u.attendance !== "confirmed" && u.attendance !== "declined").length;
+  if (pendingGuests > 0) {
+    gapChips.push(`
+      <button type="button" class="spark-chip" onclick="togglePusioChat(false); setAttendeeFilter('pending'); jumpToSection('peopleProgressSection');">
+        <span class="spark-dot dot-teal"></span>
+        <span>${pendingGuests} por confirmar</span>
+      </button>
+    `);
+  }
+
+  // 2. Sugerencias frescas que no existan aún en el tablero
   const existingTitles = collaborations.map(c => (c.title || "").toLowerCase());
-  
   const filteredCandidates = PUSIO_CANDIDATE_IDEAS.filter(idea => {
-    // Si algún plan existente contiene las palabras clave, se descarta para no repetir
     const isAlreadyPresent = existingTitles.some(title => {
       if (title.includes(idea.title.toLowerCase()) || idea.title.toLowerCase().includes(title)) return true;
       return idea.keywords.some(k => title.includes(k));
     });
     return !isAlreadyPresent;
-  });
+  }).slice(0, 3);
 
-  // Mostrar un conjunto fresco de hasta 6 sugerencias
-  const toShow = filteredCandidates.slice(0, 6);
-
-  if (toShow.length === 0) {
-    container.innerHTML = `
-      <div style="font-size:0.75rem; color:var(--ink-muted); grid-column:1/-1; padding:8px 0;">
-        ¡Increíble! Casi todas las dinámicas sugeridas ya están en el tablero. Escribe cualquier idea propia arriba.
-      </div>
-    `;
-    return;
-  }
-
-  container.innerHTML = toShow.map(idea => `
+  const ideaChips = filteredCandidates.map(idea => `
     <button type="button" class="spark-chip" onclick="handlePusioMessage('${idea.prompt.replace(/'/g, "\\'")}')">
       <span class="spark-dot ${idea.dot}"></span>
-      <span>${idea.shortLabel}</span>
+      <span>+ ${idea.shortLabel}</span>
     </button>
-  `).join("");
+  `);
+
+  const allChips = [...gapChips, ...ideaChips];
+  if (allChips.length === 0) {
+    container.innerHTML = `<div style="font-size:0.75rem; color:var(--ink-muted); padding:6px 0;">Todo al día. Escribe cualquier nueva idea abajo.</div>`;
+    return;
+  }
+  container.innerHTML = allChips.join("");
 }
 
 const SMART_GROWTH_SUGGESTIONS = {
@@ -3304,6 +3393,19 @@ function toggleActivitiesGuideDrawer() {
   }
 }
 
+let itemResponsibilityFilter = "all"; // "all" | "unclaimed" | "mine"
+
+function setResponsibilityFilter(mode = "all") {
+  itemResponsibilityFilter = mode;
+  const bar = document.getElementById("itemResponsibilityFilterBar");
+  if (bar) {
+    bar.querySelectorAll("[data-resp-filter]").forEach(btn => {
+      btn.classList.toggle("active", btn.getAttribute("data-resp-filter") === mode);
+    });
+  }
+  renderAgendaBoards();
+}
+
 function renderAgendaBoards() {
   const foodContainer = document.getElementById("foodBoardContainer");
   const activityContainer = document.getElementById("activityBoardContainer");
@@ -3312,13 +3414,20 @@ function renderAgendaBoards() {
 
   if (!foodContainer || !activityContainer) return;
 
+  const sortByVotesAndTraction = (a, b) => {
+    const va = Array.isArray(a.votes) ? a.votes.length : 0;
+    const vb = Array.isArray(b.votes) ? b.votes.length : 0;
+    if (vb !== va) return vb - va;
+    return calculateCollabTraction(b) - calculateCollabTraction(a);
+  };
+
   const foodPlans = collaborations
     .filter(c => (c.category || "").toLowerCase().includes("comida") || (c.category || "").toLowerCase().includes("bebida"))
-    .sort((a, b) => calculateCollabTraction(b) - calculateCollabTraction(a));
+    .sort(sortByVotesAndTraction);
 
   const activityPlans = collaborations
     .filter(c => !(c.category || "").toLowerCase().includes("comida") && !(c.category || "").toLowerCase().includes("bebida"))
-    .sort((a, b) => calculateCollabTraction(b) - calculateCollabTraction(a));
+    .sort(sortByVotesAndTraction);
 
   if (badgeFood) badgeFood.textContent = String(foodPlans.length);
   if (badgeActivity) badgeActivity.textContent = String(activityPlans.length);
@@ -3845,7 +3954,24 @@ function createPlanCardElement(collab, catClass) {
   card.className = `plan-item-card ${catClass} ${vibe.tier} ${isComplete ? 'is-complete' : (hasVolunteers ? 'has-traction' : '')} ${isExpanded ? 'is-expanded' : 'is-collapsed'}`;
 
   let itemsHtml = "";
-  collab.items.forEach(item => {
+  const visibleItems = (collab.items || []).filter(item => {
+    const claimers = getItemClaimers(item);
+    if (itemResponsibilityFilter === "unclaimed") return claimers.length === 0;
+    if (itemResponsibilityFilter === "mine") {
+      if (!currentUser) return false;
+      return claimers.some(c =>
+        (c.email && c.email.toLowerCase() === currentUser.email.toLowerCase()) ||
+        (c.name && c.name.toLowerCase() === currentUser.name.toLowerCase())
+      );
+    }
+    return true;
+  });
+
+  if (visibleItems.length === 0 && itemResponsibilityFilter !== "all") {
+    itemsHtml = `<div style="font-size:0.78rem; color:var(--ink-muted); padding:8px 4px;">Sin insumos en este filtro.</div>`;
+  }
+
+  visibleItems.forEach(item => {
     const claimers = getItemClaimers(item);
     const isClaimed = claimers.length > 0;
     const isMineClaim = Boolean(
@@ -3863,6 +3989,7 @@ function createPlanCardElement(collab, catClass) {
     const miniSvg = ownerObj ? renderRobotSVG(ownerObj.robot, null, null, true) : "";
     const claimersLabel = claimers.map(c => c.name).join(" + ");
     const isEditing = editingSubItem && editingSubItem.collabId === collab.id && String(editingSubItem.itemId) === String(item.id);
+    const nonEdible = isNonEdibleItem(item);
 
     if (isEditing) {
       itemsHtml += `
@@ -3897,14 +4024,20 @@ function createPlanCardElement(collab, catClass) {
             ? `Asignado a ${claimersLabel}. Todos los insumos están cubiertos: clic para sumarte.`
             : `Asignado a ${claimersLabel}. Cubre primero los insumos libres para poder sumarte.`);
 
-      const portionHint = isFood ? estimateConsumableFor13(item.name) : "";
+      const portionHint = isFood && !nonEdible ? estimateConsumableFor13(item.name) : "";
+      const nonEdibleBadge = nonEdible
+        ? `<span class="badge-non-edible" title="Equipo o préstamo: no cuenta como gasto ($0 MXN)">Equipo &bull; $0</span>`
+        : "";
+      const toggleEdibleBtn = `<button type="button" class="btn-toggle-non-edible" onclick="toggleItemNonEdible(${collab.id}, '${item.id}')" title="${nonEdible ? 'Marcar como comestible (con costo)' : 'Marcar como equipo/préstamo ($0 MXN)'}">${nonEdible ? '$+' : '$0'}</button>`;
 
       itemsHtml += `
         <div class="task-row ${isClaimed ? 'claimed' : ''}">
           <div class="task-info-wrap">
             <div class="task-name-block">
               <span class="task-name">${item.name}</span>
+              ${nonEdibleBadge}
               ${portionHint ? `<span class="portion-hint-badge">${portionHint}</span>` : ''}
+              ${toggleEdibleBtn}
             </div>
             ${manageControls}
           </div>
@@ -3966,6 +4099,16 @@ function createPlanCardElement(collab, catClass) {
   );
   const showVoteDeleteBar = !canManage;
 
+  const votes = Array.isArray(collab.votes) ? collab.votes : [];
+  const hasVotedPlan = Boolean(
+    currentUser &&
+    votes.some(e => (e || "").toLowerCase() === (currentUser.email || "").toLowerCase())
+  );
+  const autoExpandByFilter = itemResponsibilityFilter !== "all" && visibleItems.length > 0;
+  const effectiveExpanded = isExpanded || autoExpandByFilter;
+
+  card.className = `plan-item-card ${catClass} ${vibe.tier} ${isComplete ? 'is-complete' : (hasVolunteers ? 'has-traction' : '')} ${effectiveExpanded ? 'is-expanded' : 'is-collapsed'}`;
+
   card.innerHTML = `
     ${isMine ? `<button type="button" class="plan-delete-corner-btn" onclick="event.stopPropagation(); deleteCollab('${collab.id}')" title="Eliminar este plan">&times;</button>` : ''}
     
@@ -3975,6 +4118,9 @@ function createPlanCardElement(collab, catClass) {
         <div class="plan-card-tags-row">
           <span class="plan-cat-pill">${collab.category}</span>
           <span class="plan-stage-pill">&bull; ${stageName}</span>
+          <button type="button" class="btn-vote-collab ${hasVotedPlan ? 'is-voted' : ''}" onclick="event.stopPropagation(); toggleVoteCollab(${collab.id})" title="${hasVotedPlan ? 'Quitar tu voto' : 'Votar por esta actividad'}">
+            &#9650; ${votes.length}
+          </button>
         </div>
         <h4 class="plan-card-title">${collab.title}</h4>
         <div class="plan-card-author">Propuesto por ${collab.author}</div>
@@ -3985,14 +4131,14 @@ function createPlanCardElement(collab, catClass) {
           ${dotsHtml}
         </div>
         <span class="plan-expand-cta-pill">
-          <span>${isExpanded ? "Ocultar" : `Insumos (${totalCount})`}</span>
-          <svg class="chevron-expand-icon ${isExpanded ? 'rotated' : ''}" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
+          <span>${effectiveExpanded ? "Ocultar" : `Insumos (${totalCount})`}</span>
+          <svg class="chevron-expand-icon ${effectiveExpanded ? 'rotated' : ''}" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
         </span>
       </div>
     </div>
 
     <!-- Cuerpo expandible con los insumos/tareas completas -->
-    <div class="plan-body-collapsible ${isExpanded ? 'open' : 'closed'}">
+    <div class="plan-body-collapsible ${effectiveExpanded ? 'open' : 'closed'}">
       <div class="plan-insumos-list">
         ${itemsHtml}
       </div>
@@ -4839,7 +4985,12 @@ function openCarDetailModal(carId) {
       ${passengersListHtml}
     </div>
 
-    <div class="car-action-buttons">
+    <div class="car-action-buttons" style="display:flex; flex-direction:column; gap:8px;">
+      ${
+        (isMine || isAdminUser())
+          ? `<button type="button" class="btn btn-pusio" style="width:100%;" onclick="openEditCarModal(${car.id})">Editar modelo, zona u horario</button>`
+          : ""
+      }
       ${
         isMine
           ? `<button type="button" class="btn btn-secondary" style="width:100%; border-color:var(--berry); color:var(--berry);" onclick="retireCar(${car.id})">Quitar mi auto</button>`
@@ -5181,42 +5332,59 @@ function setupEventListeners() {
     };
   }
 
-  document.getElementById("carForm").onsubmit = (e) => {
-    e.preventDefault();
-    if (!requireAuth()) return;
+  const carFormEl = document.getElementById("carForm");
+  if (carFormEl) {
+    carFormEl.onsubmit = (e) => {
+      e.preventDefault();
+      if (!requireAuth()) return;
 
-    // Evitar que el mismo usuario registre más de un vehículo
-    carsList = carsList.filter(c => c.driverEmail.toLowerCase() !== currentUser.email.toLowerCase());
+      const emailLow = currentUser.email.toLowerCase();
+      const existingCar = carsList.find(c => (c.driverEmail || "").toLowerCase() === emailLow);
+      const modelVal = document.getElementById("carInputModel").value.trim() || "Vehículo";
+      const seatsVal = Math.max(1, Math.min(8, Number(document.getElementById("carInputSeats").value) || 4));
+      const zoneVal = document.getElementById("carInputZone").value.trim() || "Por confirmar";
+      const timeVal = document.getElementById("carInputTime").value.trim() || "Por confirmar";
 
-    const newCar = {
-      id: Date.now(),
-      driverEmail: currentUser.email,
-      driver: currentUser.name,
-      model: document.getElementById("carInputModel").value.trim(),
-      seats: Number(document.getElementById("carInputSeats").value) || 3,
-      zone: document.getElementById("carInputZone").value.trim(),
-      time: document.getElementById("carInputTime").value.trim(),
-      passengers: []
+      if (existingCar) {
+        existingCar.driver = currentUser.name;
+        existingCar.model = modelVal;
+        existingCar.seats = seatsVal;
+        existingCar.zone = zoneVal;
+        existingCar.time = timeVal;
+        existingCar.needsConfig = false;
+        if (!Array.isArray(existingCar.passengers)) existingCar.passengers = [];
+      } else {
+        carsList.push({
+          id: Date.now(),
+          driverEmail: currentUser.email,
+          driver: currentUser.name,
+          model: modelVal,
+          seats: seatsVal,
+          zone: zoneVal,
+          time: timeVal,
+          passengers: [],
+          needsConfig: false
+        });
+      }
+
+      currentUser.puedo_dar_coche = 1;
+      currentUser.travelMode = "driver";
+
+      const inList = attendeesList.find(u => (u.email || "").toLowerCase() === emailLow);
+      if (inList) {
+        inList.puedo_dar_coche = 1;
+        inList.travelMode = "driver";
+      }
+
+      saveState();
+      closeModal("modalCar");
+      carFormEl.reset();
+      renderAll();
+      showToast(existingCar
+        ? `Coche de ${currentUser.name} actualizado.`
+        : `Coche registrado. ¡Rango VIP activado para ${currentUser.name}!`);
     };
-
-    carsList.push(newCar);
-
-    currentUser.puedo_dar_coche = 1;
-    currentUser.travelMode = "driver";
-
-    // Reflejar también en el objeto dentro de attendeesList
-    const inList = attendeesList.find(u => u.email.toLowerCase() === currentUser.email.toLowerCase());
-    if (inList) {
-      inList.puedo_dar_coche = 1;
-      inList.travelMode = "driver";
-    }
-
-    saveState();
-    closeModal("modalCar");
-    document.getElementById("carForm").reset();
-    renderAll();
-    showToast(`Coche registrado. ¡Rango y brillo VIP activado para ${currentUser.name}!`);
-  };
+  }
 
   document.querySelectorAll(".example-pill").forEach(btn => {
     btn.onclick = () => {
@@ -5831,3 +5999,877 @@ window.openMemberSummaryModal = openMemberSummaryModal;
 window.stepMemberSummaryModal = stepMemberSummaryModal;
 window.toggleEquityMemberSpotlight = toggleEquityMemberSpotlight;
 window.stepEquityMemberSpotlight = stepEquityMemberSpotlight;
+
+// ==========================================================================
+// REDISEÑO 3.0 — DATOS BASE: COCHE REYVELL, VOTOS, GASTOS & ESCALA ÉPICA
+// ==========================================================================
+const REYVELL_EMAIL = "reyvelljk87@gmail.com";
+
+function ensureReyvellCar() {
+  if (!Array.isArray(carsList)) carsList = [];
+  const exists = carsList.some(c => (c.driverEmail || "").toLowerCase() === REYVELL_EMAIL);
+  if (exists) return false;
+  if (localStorage.getItem("posada_reyvell_car_retired_v1") === "1") return false;
+
+  const reyvell = (attendeesList || []).find(u => (u.email || "").toLowerCase() === REYVELL_EMAIL);
+  const driverName = reyvell ? reyvell.name : "Reyvell";
+
+  carsList.unshift({
+    id: 1795000000001,
+    driverEmail: REYVELL_EMAIL,
+    driver: driverName,
+    model: "Vehículo de Reyvell (por configurar)",
+    seats: 4,
+    zone: "Por confirmar",
+    time: "Por confirmar",
+    passengers: [],
+    needsConfig: true
+  });
+
+  if (reyvell) {
+    reyvell.puedo_dar_coche = 1;
+    reyvell.travelMode = "driver";
+  }
+  localStorage.setItem("posada_cars_v10", JSON.stringify(carsList));
+  return true;
+}
+
+function openEditCarModal(carId) {
+  if (!requireAuth()) return;
+  const car = (carsList || []).find(c => String(c.id) === String(carId));
+  if (!car) return;
+  const isOwner = (car.driverEmail || "").toLowerCase() === (currentUser.email || "").toLowerCase();
+  if (!isOwner && !isAdminUser()) {
+    showToast("Solo el conductor puede editar los datos de su coche.");
+    return;
+  }
+  const modelEl = document.getElementById("carInputModel");
+  const seatsEl = document.getElementById("carInputSeats");
+  const zoneEl = document.getElementById("carInputZone");
+  const timeEl = document.getElementById("carInputTime");
+  if (modelEl) modelEl.value = car.needsConfig ? "" : (car.model || "");
+  if (seatsEl) seatsEl.value = String(car.seats || 4);
+  if (zoneEl) zoneEl.value = (car.zone && car.zone !== "Por confirmar") ? car.zone : "";
+  if (timeEl) timeEl.value = (car.time && car.time !== "Por confirmar") ? car.time : "";
+  closeModal("modalCarDetail");
+  openModal("modalCar");
+}
+
+function toggleVoteCollab(collabId) {
+  if (!requireAuth()) return;
+  const collab = (collaborations || []).find(c => String(c.id) === String(collabId));
+  if (!collab) return;
+  if (!Array.isArray(collab.votes)) collab.votes = [];
+  const emailLow = (currentUser.email || "").toLowerCase();
+  const idx = collab.votes.findIndex(v => String(v).toLowerCase() === emailLow);
+  if (idx >= 0) {
+    collab.votes.splice(idx, 1);
+    showToast(`Quitaste tu voto de "${collab.title}"`);
+  } else {
+    collab.votes.push(currentUser.email);
+    showToast(`Votaste por "${collab.title}"`);
+  }
+  saveState();
+  renderAll();
+}
+
+function toggleItemNonEdible(collabId, itemId) {
+  if (!requireAuth()) return;
+  const collab = (collaborations || []).find(c => String(c.id) === String(collabId));
+  if (!collab || !Array.isArray(collab.items)) return;
+  const item = collab.items.find(i => String(i.id) === String(itemId));
+  if (!item) return;
+  const nextVal = !isNonEdibleItem(item);
+  item.isNonEdible = nextVal;
+  saveState();
+  renderAll();
+  showToast(nextVal
+    ? `"${item.name}" marcado como equipo/préstamo ($0)`
+    : `"${item.name}" marcado como insumo con gasto`);
+}
+
+function addExpenseRecord(e) {
+  if (e && typeof e.preventDefault === "function") e.preventDefault();
+  if (!requireAuth()) return;
+
+  const titleEl = document.getElementById("expenseTitleInput");
+  const amountEl = document.getElementById("expenseAmountInput");
+  const typeEl = document.getElementById("expenseTypeSelect");
+  const notesEl = document.getElementById("expenseNotesInput");
+
+  const title = titleEl ? titleEl.value.trim() : "";
+  const amount = amountEl ? Number(amountEl.value) : 0;
+  const type = (typeEl && typeEl.value === "personal") ? "personal" : "community";
+  const notes = notesEl ? notesEl.value.trim() : "";
+
+  if (!title || !Number.isFinite(amount) || amount <= 0) {
+    showToast("Ingresa un concepto y un monto válido mayor a $0.");
+    return;
+  }
+
+  if (!Array.isArray(expensesList)) expensesList = [];
+  expensesList.unshift({
+    id: `exp_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+    title,
+    amount: Math.round(amount),
+    type,
+    paidByEmail: currentUser.email,
+    paidByName: currentUser.name,
+    notes,
+    createdAt: Date.now()
+  });
+
+  if (titleEl) titleEl.value = "";
+  if (amountEl) amountEl.value = "";
+  if (notesEl) notesEl.value = "";
+
+  saveState();
+  renderAll();
+  showToast(`Gasto ${type === "community" ? "comunitario" : "personal"} registrado ($${Math.round(amount)} MXN)`);
+}
+
+function deleteExpenseRecord(expId) {
+  if (!requireAuth()) return;
+  if (!Array.isArray(expensesList)) return;
+  const idx = expensesList.findIndex(x => String(x.id) === String(expId));
+  if (idx < 0) return;
+  const exp = expensesList[idx];
+  const isOwner = (exp.paidByEmail || "").toLowerCase() === (currentUser.email || "").toLowerCase();
+  if (!isOwner && !isAdminUser()) {
+    showToast("Solo quien registró el gasto puede eliminarlo.");
+    return;
+  }
+  expensesList.splice(idx, 1);
+  saveState();
+  renderAll();
+  showToast("Gasto eliminado");
+}
+
+function computePosadaFinanceAndTiers() {
+  const activeAttendees = (attendeesList || []).filter(u => u.attendance !== "declined");
+  const activeCount = Math.max(1, activeAttendees.length);
+
+  let totalCommunityReal = 0;
+  let totalPersonalReal = 0;
+  const realByEmail = {};
+
+  (expensesList || []).forEach(exp => {
+    const amt = Number(exp.amount) || 0;
+    const em = (exp.paidByEmail || "").toLowerCase();
+    if (!realByEmail[em]) realByEmail[em] = { community: 0, personal: 0 };
+    if (exp.type === "personal") {
+      totalPersonalReal += amt;
+      realByEmail[em].personal += amt;
+    } else {
+      totalCommunityReal += amt;
+      realByEmail[em].community += amt;
+    }
+  });
+
+  // Insumos comprometidos (excluyendo equipo / no comestibles $0)
+  let totalSlots = 0;
+  let filledSlots = 0;
+  let totalEstimatedConsumables = 0;
+  const memberMetrics = {};
+
+  (attendeesList || []).forEach(u => {
+    const em = (u.email || "").toLowerCase();
+    memberMetrics[em] = {
+      user: u,
+      itemsCount: 0,
+      edibleItemsCount: 0,
+      equipmentCount: 0,
+      estimatedCost: 0,
+      communityPaid: (realByEmail[em] && realByEmail[em].community) || 0,
+      personalPaid: (realByEmail[em] && realByEmail[em].personal) || 0,
+      isDriver: (carsList || []).some(c => (c.driverEmail || "").toLowerCase() === em)
+    };
+  });
+
+  (collaborations || []).forEach(c => {
+    (c.items || []).forEach(it => {
+      totalSlots += 1;
+      const claimers = getItemClaimers(it);
+      const nonEdible = isNonEdibleItem(it);
+      const est = nonEdible ? 0 : estimateTotalCostMXNFor13(it);
+      totalEstimatedConsumables += est;
+      if (claimers.length > 0) {
+        filledSlots += 1;
+        const share = est > 0 ? Math.round(est / claimers.length) : 0;
+        claimers.forEach(cl => {
+          const em = (cl.email || "").toLowerCase();
+          if (memberMetrics[em]) {
+            memberMetrics[em].itemsCount += 1;
+            if (nonEdible) memberMetrics[em].equipmentCount += 1;
+            else memberMetrics[em].edibleItemsCount += 1;
+            memberMetrics[em].estimatedCost += share;
+          }
+        });
+      }
+    });
+  });
+
+  (additionalsList || []).forEach(add => {
+    const qty = Math.max(1, Number(add.targetQty) || 1);
+    totalSlots += qty;
+    const claimers = getItemClaimers(add);
+    const nonEdible = isNonEdibleItem(add);
+    const est = nonEdible ? 0 : estimateTotalCostMXNFor13(add);
+    totalEstimatedConsumables += est;
+    filledSlots += Math.min(claimers.length, qty);
+    if (claimers.length > 0) {
+      const divisor = Math.max(claimers.length, qty);
+      const share = est > 0 ? Math.round(est / divisor) : 0;
+      claimers.forEach(cl => {
+        const em = (cl.email || "").toLowerCase();
+        if (memberMetrics[em]) {
+          memberMetrics[em].itemsCount += 1;
+          if (nonEdible) memberMetrics[em].equipmentCount += 1;
+          else memberMetrics[em].edibleItemsCount += 1;
+          memberMetrics[em].estimatedCost += share;
+        }
+      });
+    }
+  });
+
+  const fairCommunityShare = Math.round(totalCommunityReal / activeCount);
+  const fairEstimatedShare = Math.round(totalEstimatedConsumables / activeCount);
+  const hasRealExpenses = totalCommunityReal > 0;
+  const referenceShare = hasRealExpenses ? fairCommunityShare : fairEstimatedShare;
+
+  const list = Object.values(memberMetrics).map(m => {
+    const effectiveSpend = hasRealExpenses ? m.communityPaid : m.estimatedCost;
+    const balance = m.user.attendance === "declined" ? 0 : (effectiveSpend - referenceShare);
+    const score = (m.communityPaid * 1.2) + (m.estimatedCost * 0.6) + (m.itemsCount * 90) + (m.isDriver ? 250 : 0);
+    return { ...m, effectiveSpend, balance, score };
+  });
+
+  const maxScore = Math.max(1, ...list.filter(x => x.user.attendance !== "declined").map(x => x.score));
+
+  // Escala Épica de Colores (Videojuego): Rojo (Líder) -> Dorado (Pilar) -> Morado (Impulsor) -> Azul (Activo) -> Gris (Pendiente)
+  list.forEach(m => {
+    const att = m.user.attendance || "pending";
+    if (att === "declined") {
+      m.tierKey = "declined";
+      m.tierLabel = "No va";
+      return;
+    }
+    if (att === "pending" || att === "unanswered") {
+      if (m.communityPaid > 0 || m.itemsCount > 0) {
+        m.tierKey = "booster";
+        m.tierLabel = "Impulsor";
+      } else {
+        m.tierKey = "pending";
+        m.tierLabel = "Pendiente";
+      }
+      return;
+    }
+
+    const hasContribution = m.communityPaid > 0 || m.itemsCount > 0 || m.isDriver;
+    if (!hasContribution) {
+      m.tierKey = "active";
+      m.tierLabel = "Activo";
+      return;
+    }
+
+    const ratio = m.score / maxScore;
+    if ((m.score === maxScore && m.score >= 250) || (referenceShare > 0 && m.effectiveSpend >= referenceShare * 1.25)) {
+      m.tierKey = "leader";
+      m.tierLabel = "Líder";
+    } else if (ratio >= 0.72 || (referenceShare > 0 && m.effectiveSpend >= referenceShare * 0.9) || m.isDriver) {
+      m.tierKey = "pillar";
+      m.tierLabel = "Pilar";
+    } else {
+      m.tierKey = "booster";
+      m.tierLabel = "Impulsor";
+    }
+  });
+
+  // Orden: Líder -> Pilar -> Impulsor -> Activo -> Pendiente -> No va
+  const tierRank = { leader: 0, pillar: 1, booster: 2, active: 3, pending: 4, declined: 5 };
+  list.sort((a, b) => (tierRank[a.tierKey] - tierRank[b.tierKey]) || (b.score - a.score));
+
+  // Unificar conteo de asientos de caravana (incluyendo al conductor: seats + 1)
+  const totalSeatsWithDrivers = (carsList || []).reduce((acc, c) => acc + Math.max(0, Number(c.seats) || 0) + 1, 0);
+  const occupiedSeatsWithDrivers = (carsList || []).reduce((acc, c) => acc + ((c.passengers || []).length) + 1, 0);
+
+  return {
+    members: list,
+    activeCount,
+    confirmedCount: (attendeesList || []).filter(u => u.attendance === "confirmed").length,
+    declinedCount: (attendeesList || []).filter(u => u.attendance === "declined").length,
+    totalSlots,
+    filledSlots,
+    progressPct: totalSlots > 0 ? Math.min(100, Math.round((filledSlots / totalSlots) * 100)) : 0,
+    totalCommunityReal,
+    totalPersonalReal,
+    fairCommunityShare,
+    totalEstimatedConsumables,
+    fairEstimatedShare,
+    hasRealExpenses,
+    totalSeatsWithDrivers,
+    occupiedSeatsWithDrivers
+  };
+}
+
+window.isNonEdibleItem = isNonEdibleItem;
+window.openEditCarModal = openEditCarModal;
+window.toggleVoteCollab = toggleVoteCollab;
+window.toggleItemNonEdible = toggleItemNonEdible;
+window.addExpenseRecord = addExpenseRecord;
+window.deleteExpenseRecord = deleteExpenseRecord;
+window.computePosadaFinanceAndTiers = computePosadaFinanceAndTiers;
+
+
+// ============================================================================
+// PASO 4: RENDERIZADO DE GASTOS PERSONALES Y COMUNITARIOS + RANKING NETO
+// ============================================================================
+function renderExpensesSection() {
+  const stripEl = document.getElementById("expensesSummaryStrip");
+  const rankEl = document.getElementById("expensesRankingContainer");
+  const listEl = document.getElementById("expensesListContainer");
+  if (!stripEl && !rankEl && !listEl) return;
+
+  const fin = computePosadaFinanceAndTiers();
+
+  if (stripEl) {
+    const equipCount = (fin.members || []).reduce((acc, m) => acc + (m.equipmentCount || 0), 0);
+    stripEl.innerHTML = `
+      <div class="expense-kpi-card is-highlight">
+        <span class="expense-kpi-label">${fin.hasRealExpenses ? "Cuota justa comunitaria" : "Cuota estimada"}</span>
+        <strong class="expense-kpi-value">$${fin.referenceShare} MXN</strong>
+        <span class="expense-kpi-sub">Entre ${fin.activeCount} asistentes activos</span>
+      </div>
+      <div class="expense-kpi-card">
+        <span class="expense-kpi-label">Gasto comunitario real</span>
+        <strong class="expense-kpi-value">$${fin.totalCommunityReal} MXN</strong>
+        <span class="expense-kpi-sub">Entra a división equitativa</span>
+      </div>
+      <div class="expense-kpi-card">
+        <span class="expense-kpi-label">Gastos personales</span>
+        <strong class="expense-kpi-value">$${fin.totalPersonalReal} MXN</strong>
+        <span class="expense-kpi-sub">Visibles sin inflar la cuota</span>
+      </div>
+      <div class="expense-kpi-card">
+        <span class="expense-kpi-label">Equipo / Préstamo</span>
+        <strong class="expense-kpi-value">$0 MXN</strong>
+        <span class="expense-kpi-sub">${equipCount} insumo${equipCount === 1 ? "" : "s"} no comestible${equipCount === 1 ? "" : "s"}</span>
+      </div>
+    `;
+  }
+
+  if (rankEl) {
+    const activeMembers = (fin.members || [])
+      .filter(m => m.tierKey !== "declined")
+      .sort((a, b) => (b.effectiveSpend - a.effectiveSpend) || (b.score - a.score));
+
+    rankEl.innerHTML = activeMembers.map((m, idx) => {
+      const bal = Math.round(m.balance || 0);
+      let balClass = "is-even";
+      let balText = "Al día";
+      if (bal > 20) {
+        balClass = "is-positive";
+        balText = `+$${bal} a favor`;
+      } else if (bal < -20) {
+        balClass = "is-negative";
+        balText = `-$${Math.abs(bal)} por cubrir`;
+      }
+      const personalNote = m.personalPaid > 0 ? ` • Personal: $${m.personalPaid}` : "";
+      const spendLabel = fin.hasRealExpenses
+        ? `Comunitario: $${m.communityPaid}${personalNote}`
+        : `Estimado insumos: $${m.estimatedCost}${personalNote}`;
+
+      return `
+        <div class="expense-rank-row">
+          <div class="expense-rank-left">
+            <span class="expense-rank-pos">#${idx + 1}</span>
+            <div>
+              <div class="expense-rank-name">${m.user.name}${m.isDriver ? " (VIP)" : ""}</div>
+              <div class="expense-rank-sub">${spendLabel}</div>
+            </div>
+          </div>
+          <span class="expense-balance-pill ${balClass}">${balText}</span>
+        </div>
+      `;
+    }).join("");
+  }
+
+  if (listEl) {
+    const records = Array.isArray(expensesList) ? expensesList : [];
+    if (records.length === 0) {
+      listEl.innerHTML = `<div style="font-size:0.8rem; color:var(--ink-muted); padding:12px; text-align:center; border:1px dashed var(--border); border-radius:var(--radius-sm);">Aún no hay gastos reales registrados. Usa el formulario de arriba para anotar compras comunitarias o personales.</div>`;
+    } else {
+      listEl.innerHTML = records.map(exp => {
+        const isPersonal = exp.type === "personal";
+        const canDel = currentUser && (
+          (exp.paidByEmail || "").toLowerCase() === (currentUser.email || "").toLowerCase() ||
+          isAdminUser()
+        );
+        return `
+          <div class="expense-ledger-item">
+            <div style="min-width:0;">
+              <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+                <span class="expense-scope-tag ${isPersonal ? "is-personal" : "is-community"}">${isPersonal ? "Personal" : "Comunitario"}</span>
+                <strong style="font-size:0.86rem; color:var(--ink);">${exp.title}</strong>
+              </div>
+              <div class="expense-rank-sub">${exp.paidByName || exp.paidByEmail}${exp.notes ? ` &bull; ${exp.notes}` : ""}</div>
+            </div>
+            <div style="display:flex; align-items:center; gap:8px; flex-shrink:0;">
+              <strong style="font-family:var(--font-mono); font-size:0.86rem;">$${exp.amount}</strong>
+              ${canDel ? `<button type="button" class="subitem-btn-icon delete" onclick="deleteExpenseRecord('${exp.id}')" title="Eliminar gasto">&times;</button>` : ""}
+            </div>
+          </div>
+        `;
+      }).join("");
+    }
+  }
+}
+
+
+// ============================================================================
+// PASO 5: RESUMEN VISUAL COMPARTIBLE (GRÁFICAS SVG + EXPORT PNG HD + WHATSAPP)
+// ============================================================================
+let visualSummaryMode = "member"; // "member" | "general"
+
+const EPIC_TIER_COLORS = {
+  leader: "#DC2626",
+  pillar: "#D97706",
+  booster: "#7C3AED",
+  active: "#2563EB",
+  pending: "#94A3B8",
+  declined: "#94A3B8"
+};
+
+function setVisualSummaryMode(mode = "member") {
+  visualSummaryMode = mode === "general" ? "general" : "member";
+  const bar = document.getElementById("visualSummaryModeBar");
+  if (bar) {
+    bar.querySelectorAll("[data-summary-mode]").forEach(btn => {
+      btn.classList.toggle("active", btn.getAttribute("data-summary-mode") === visualSummaryMode);
+    });
+  }
+  const sel = document.getElementById("visualSummaryMemberSelect");
+  if (sel) sel.style.display = visualSummaryMode === "member" ? "" : "none";
+  renderVisualSummarySection();
+}
+
+function buildSvgDonutChart(pct, centerText, title, subtitle, strokeColor = "#008F7A") {
+  const safePct = Math.max(0, Math.min(100, Number(pct) || 0));
+  const r = 46;
+  const circ = 2 * Math.PI * r;
+  const dashOffset = circ * (1 - safePct / 100);
+  return `
+    <div class="visual-chart-card">
+      <span class="visual-chart-title">${title}</span>
+      <svg width="128" height="128" viewBox="0 0 128 128" role="img" aria-label="${title}: ${centerText}">
+        <circle cx="64" cy="64" r="${r}" fill="none" stroke="rgba(17,18,20,0.08)" stroke-width="11" />
+        <circle cx="64" cy="64" r="${r}" fill="none" stroke="${strokeColor}" stroke-width="11"
+          stroke-linecap="round"
+          stroke-dasharray="${circ.toFixed(1)}"
+          stroke-dashoffset="${dashOffset.toFixed(1)}"
+          transform="rotate(-90 64 64)" />
+        <text x="64" y="62" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="22" font-weight="700" fill="#111214">${centerText}</text>
+        <text x="64" y="80" text-anchor="middle" font-family="Plus Jakarta Sans, sans-serif" font-size="10.5" font-weight="600" fill="#575B66">${subtitle}</text>
+      </svg>
+    </div>
+  `;
+}
+
+function buildSvgBarChart(title, rows) {
+  const maxVal = Math.max(1, ...rows.map(r => Number(r.value) || 0));
+  const rowH = 30;
+  const height = Math.max(70, rows.length * rowH + 14);
+  const barsHtml = rows.map((row, i) => {
+    const y = i * rowH + 6;
+    const barW = Math.max(4, Math.round(((Number(row.value) || 0) / maxVal) * 145));
+    return `
+      <text x="0" y="${y + 13}" font-family="Plus Jakarta Sans, sans-serif" font-size="11" font-weight="600" fill="#111214">${row.label}</text>
+      <rect x="86" y="${y + 3}" width="145" height="12" rx="6" fill="rgba(17,18,20,0.07)" />
+      <rect x="86" y="${y + 3}" width="${barW}" height="12" rx="6" fill="${row.color || "#008F7A"}" />
+      <text x="238" y="${y + 13}" font-family="JetBrains Mono, monospace" font-size="10.5" font-weight="700" fill="#111214">${row.displayValue}</text>
+    `;
+  }).join("");
+
+  return `
+    <div class="visual-chart-card" style="align-items:stretch;">
+      <span class="visual-chart-title" style="text-align:center;">${title}</span>
+      <svg width="100%" viewBox="0 0 295 ${height}" role="img" aria-label="${title}">
+        ${barsHtml}
+      </svg>
+    </div>
+  `;
+}
+
+function getSelectedSummaryMember(fin) {
+  const sel = document.getElementById("visualSummaryMemberSelect");
+  const members = fin.members || [];
+  if (sel) {
+    const prevVal = sel.value;
+    if (sel.options.length !== members.length) {
+      sel.innerHTML = members.map(m => `<option value="${m.user.email}">${m.user.name}</option>`).join("");
+    }
+    if (prevVal && members.some(m => m.user.email === prevVal)) {
+      sel.value = prevVal;
+    } else if (currentUser && members.some(m => m.user.email.toLowerCase() === currentUser.email.toLowerCase())) {
+      const match = members.find(m => m.user.email.toLowerCase() === currentUser.email.toLowerCase());
+      if (match) sel.value = match.user.email;
+    }
+    sel.style.display = visualSummaryMode === "member" ? "" : "none";
+  }
+  const targetEmail = (sel && sel.value) || (currentUser && currentUser.email) || (members[0] && members[0].user.email) || "";
+  return members.find(m => m.user.email.toLowerCase() === targetEmail.toLowerCase()) || members[0] || null;
+}
+
+function getMemberItemsSnapshot(email) {
+  const em = (email || "").toLowerCase();
+  const items = [];
+  (collaborations || []).forEach(c => {
+    (c.items || []).forEach(it => {
+      const claimers = getItemClaimers(it);
+      if (claimers.some(cl => (cl.email || "").toLowerCase() === em)) {
+        items.push({ name: it.name, source: c.title, nonEdible: isNonEdibleItem(it) });
+      }
+    });
+  });
+  (additionalsList || []).forEach(a => {
+    const claimers = getItemClaimers(a);
+    if (claimers.some(cl => (cl.email || "").toLowerCase() === em)) {
+      items.push({ name: a.name, source: "Básico", nonEdible: isNonEdibleItem(a) });
+    }
+  });
+  return items;
+}
+
+function getMemberTransportLabel(email) {
+  const em = (email || "").toLowerCase();
+  const ownCar = (carsList || []).find(c => (c.driverEmail || "").toLowerCase() === em);
+  if (ownCar) {
+    return `Conductor VIP (${ownCar.model || "Auto"} • ${(ownCar.passengers || []).length}/${ownCar.seats || 4} pas.)`;
+  }
+  const rideCar = (carsList || []).find(c =>
+    Array.isArray(c.passengers) && c.passengers.some(p => (p.email || "").toLowerCase() === em)
+  );
+  if (rideCar) return `Pasajero con ${rideCar.driver}`;
+  return "Sin asiento asignado aún";
+}
+
+function renderVisualSummarySection() {
+  const chartsWrap = document.getElementById("visualSummaryChartsWrap");
+  const detailsWrap = document.getElementById("visualSummaryDetailsWrap");
+  if (!chartsWrap || !detailsWrap) return;
+
+  const fin = computePosadaFinanceAndTiers();
+
+  if (visualSummaryMode === "member") {
+    const m = getSelectedSummaryMember(fin);
+    if (!m) return;
+    const tierColor = EPIC_TIER_COLORS[m.tierKey] || "#94A3B8";
+    const shareTarget = Math.max(1, fin.referenceShare || 1);
+    const coveragePct = m.tierKey === "declined" ? 0 : Math.min(100, Math.round((m.effectiveSpend / shareTarget) * 100));
+    const items = getMemberItemsSnapshot(m.user.email);
+    const transportText = getMemberTransportLabel(m.user.email);
+    const bal = Math.round(m.balance || 0);
+    const balText = bal > 20 ? `+$${bal} a favor` : (bal < -20 ? `-$${Math.abs(bal)} por cubrir` : "Al día");
+
+    chartsWrap.innerHTML =
+      buildSvgDonutChart(coveragePct, `${coveragePct}%`, "Cobertura de Cuota", m.tierLabel, tierColor) +
+      buildSvgBarChart("Comparativa MXN", [
+        { label: m.user.name.slice(0, 11), value: m.effectiveSpend, displayValue: `$${m.effectiveSpend}`, color: tierColor },
+        { label: "Cuota justa", value: fin.referenceShare, displayValue: `$${fin.referenceShare}`, color: "#008F7A" },
+        { label: "Personal", value: m.personalPaid, displayValue: `$${m.personalPaid}`, color: "#D97706" }
+      ]);
+
+    detailsWrap.innerHTML = `
+      <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap;">
+        <div>
+          <span class="section-eyebrow">Tarjeta Personal &bull; Posada Chelem</span>
+          <h3 style="font-family:var(--font-serif); font-size:1.45rem; font-weight:400;">${m.user.name}</h3>
+        </div>
+        <span class="tier-pill tier-${m.tierKey}"><i class="tier-dot"></i>${m.tierLabel}</span>
+      </div>
+      <div class="expense-rank-sub" style="font-size:0.78rem; color:var(--ink-secondary);">
+        <strong>Transporte:</strong> ${transportText}
+      </div>
+      <div class="expense-rank-sub" style="font-size:0.78rem; color:var(--ink-secondary);">
+        <strong>Balance neto:</strong> ${balText} &bull; <strong>Cuota ref.:</strong> $${fin.referenceShare} MXN
+      </div>
+      <div style="border-top:1px solid var(--border); padding-top:10px;">
+        <span class="section-eyebrow">Qué lleva (${items.length})</span>
+        ${
+          items.length === 0
+            ? `<p style="font-size:0.8rem; color:var(--ink-muted);">Sin insumos asignados todavía.</p>`
+            : `<ul style="list-style:none; display:flex; flex-direction:column; gap:5px; font-size:0.82rem;">
+                ${items.slice(0, 8).map(it => `<li>&bull; <strong>${it.name}</strong> <span style="color:var(--ink-muted);">(${it.source}${it.nonEdible ? " • Equipo $0" : ""})</span></li>`).join("")}
+                ${items.length > 8 ? `<li style="color:var(--ink-muted);">+ ${items.length - 8} insumos más</li>` : ""}
+              </ul>`
+        }
+      </div>
+    `;
+  } else {
+    const confirmedCount = (attendeesList || []).filter(u => u.attendance === "confirmed").length;
+    const totalGuests = (attendeesList || []).length || 13;
+    const confirmPct = Math.round((confirmedCount / totalGuests) * 100);
+    const totalSeats = (carsList || []).reduce((acc, c) => acc + (Number(c.seats) || 0) + 1, 0);
+
+    const tierCounts = { leader: 0, pillar: 0, booster: 0, active: 0, pending: 0 };
+    (fin.members || []).forEach(m => {
+      if (tierCounts[m.tierKey] !== undefined) tierCounts[m.tierKey] += 1;
+    });
+
+    const topPlans = [...(collaborations || [])]
+      .sort((a, b) => ((b.votes || []).length - (a.votes || []).length) || (calculateCollabTraction(b) - calculateCollabTraction(a)))
+      .slice(0, 4);
+
+    chartsWrap.innerHTML =
+      buildSvgDonutChart(fin.progressPct, `${fin.progressPct}%`, "Avance Global", `${fin.filledSlots}/${fin.totalSlots} insumos`, "#008F7A") +
+      buildSvgBarChart("Escala Épica del Grupo", [
+        { label: "Líder", value: tierCounts.leader, displayValue: `${tierCounts.leader}`, color: "#DC2626" },
+        { label: "Pilar", value: tierCounts.pillar, displayValue: `${tierCounts.pillar}`, color: "#D97706" },
+        { label: "Impulsor", value: tierCounts.booster, displayValue: `${tierCounts.booster}`, color: "#7C3AED" },
+        { label: "Activo", value: tierCounts.active, displayValue: `${tierCounts.active}`, color: "#2563EB" },
+        { label: "Pendiente", value: tierCounts.pending, displayValue: `${tierCounts.pending}`, color: "#94A3B8" }
+      ]);
+
+    detailsWrap.innerHTML = `
+      <div>
+        <span class="section-eyebrow">Estado General &bull; Sábado 19 Dic 2026</span>
+        <h3 style="font-family:var(--font-serif); font-size:1.45rem; font-weight:400;">Posada Chelem</h3>
+      </div>
+      <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px; font-family:var(--font-mono); font-size:0.78rem;">
+        <div><strong>Confirmados:</strong> ${confirmedCount}/${totalGuests} (${confirmPct}%)</div>
+        <div><strong>Asientos:</strong> ${totalSeats}/${totalGuests}</div>
+        <div><strong>Cuota justa:</strong> $${fin.referenceShare} MXN</div>
+        <div><strong>Comunitario:</strong> $${fin.totalCommunityReal} MXN</div>
+      </div>
+      <div style="border-top:1px solid var(--border); padding-top:10px;">
+        <span class="section-eyebrow">Actividades más votadas</span>
+        ${
+          topPlans.length === 0
+            ? `<p style="font-size:0.8rem; color:var(--ink-muted);">Sin actividades registradas aún.</p>`
+            : `<ul style="list-style:none; display:flex; flex-direction:column; gap:5px; font-size:0.82rem;">
+                ${topPlans.map(p => `<li>&#9650; ${(p.votes || []).length} &bull; <strong>${p.title}</strong></li>`).join("")}
+              </ul>`
+        }
+      </div>
+    `;
+  }
+}
+
+function buildVisualSummaryText() {
+  const fin = computePosadaFinanceAndTiers();
+  if (visualSummaryMode === "member") {
+    const m = getSelectedSummaryMember(fin);
+    if (!m) return "Posada Chelem 2026";
+    const items = getMemberItemsSnapshot(m.user.email);
+    const transportText = getMemberTransportLabel(m.user.email);
+    const bal = Math.round(m.balance || 0);
+    const balText = bal > 20 ? `+$${bal} MXN a favor` : (bal < -20 ? `-$${Math.abs(bal)} MXN por cubrir` : "Al día");
+    const itemsListText = items.length > 0
+      ? items.map(it => `• ${it.name}${it.nonEdible ? " (Equipo $0)" : ""}`).join("\n")
+      : "• Sin insumos asignados aún";
+    return [
+      `*POSADA CHELEM 2026 — RESUMEN DE ${m.user.name.toUpperCase()}*`,
+      `Rango: ${m.tierLabel}`,
+      `Transporte: ${transportText}`,
+      `Aporte: $${m.effectiveSpend} MXN | Cuota justa: $${fin.referenceShare} MXN (${balText})`,
+      `Qué lleva:\n${itemsListText}`
+    ].join("\n");
+  }
+
+  const confirmedCount = (attendeesList || []).filter(u => u.attendance === "confirmed").length;
+  const totalGuests = (attendeesList || []).length || 13;
+  const totalSeats = (carsList || []).reduce((acc, c) => acc + (Number(c.seats) || 0) + 1, 0);
+  const topPlans = [...(collaborations || [])]
+    .sort((a, b) => ((b.votes || []).length - (a.votes || []).length))
+    .slice(0, 4);
+  const plansText = topPlans.length > 0
+    ? topPlans.map(p => `• ${p.title} (${(p.votes || []).length} votos)`).join("\n")
+    : "• Sin actividades registradas";
+
+  return [
+    `*POSADA CHELEM 2026 — ESTADO GENERAL*`,
+    `Avance global: ${fin.progressPct}% (${fin.filledSlots}/${fin.totalSlots} insumos)`,
+    `Confirmados: ${confirmedCount}/${totalGuests} | Asientos caravana: ${totalSeats}/${totalGuests}`,
+    `Cuota justa ref.: $${fin.referenceShare} MXN | Comunitario real: $${fin.totalCommunityReal} MXN`,
+    `Top actividades:\n${plansText}`
+  ].join("\n");
+}
+
+function shareVisualSummaryWhatsApp() {
+  const text = buildVisualSummaryText();
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(text).catch(() => {});
+  }
+  const url = `https://wa.me/?text=${encodeURIComponent(text)}`;
+  window.open(url, "_blank", "noopener,noreferrer");
+  showToast("Resumen copiado y listo para WhatsApp");
+}
+
+function exportVisualSummaryPng() {
+  const fin = computePosadaFinanceAndTiers();
+  const scale = 2; // PNG HD 2x
+  const W = 640;
+  const H = 460;
+  const canvas = document.createElement("canvas");
+  canvas.width = W * scale;
+  canvas.height = H * scale;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return;
+  ctx.scale(scale, scale);
+
+  // Fondo editorial cálido
+  ctx.fillStyle = "#FBFBF9";
+  ctx.fillRect(0, 0, W, H);
+
+  // Tarjeta blanca limpia con borde sutil
+  ctx.fillStyle = "#FFFFFF";
+  ctx.strokeStyle = "rgba(17,18,20,0.10)";
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.roundRect(22, 22, W - 44, H - 44, 20);
+  ctx.fill();
+  ctx.stroke();
+
+  const drawDonut = (cx, cy, r, pct, color, valueTxt, subTxt) => {
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, 0, Math.PI * 2);
+    ctx.strokeStyle = "rgba(17,18,20,0.08)";
+    ctx.lineWidth = 12;
+    ctx.stroke();
+
+    const start = -Math.PI / 2;
+    const end = start + (Math.max(0, Math.min(100, pct)) / 100) * Math.PI * 2;
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, start, end);
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 12;
+    ctx.lineCap = "round";
+    ctx.stroke();
+
+    ctx.fillStyle = "#111214";
+    ctx.font = "700 24px monospace";
+    ctx.textAlign = "center";
+    ctx.fillText(valueTxt, cx, cy + 5);
+
+    ctx.fillStyle = "#575B66";
+    ctx.font = "600 11px sans-serif";
+    ctx.fillText(subTxt, cx, cy + 23);
+    ctx.textAlign = "left";
+  };
+
+  const drawBars = (x, y, rows) => {
+    const maxV = Math.max(1, ...rows.map(r => r.value || 0));
+    rows.forEach((row, i) => {
+      const ry = y + i * 32;
+      ctx.fillStyle = "#111214";
+      ctx.font = "600 12px sans-serif";
+      ctx.fillText(row.label, x, ry + 11);
+
+      ctx.fillStyle = "rgba(17,18,20,0.08)";
+      ctx.beginPath();
+      ctx.roundRect(x + 92, ry, 160, 13, 6);
+      ctx.fill();
+
+      const bw = Math.max(6, Math.round(((row.value || 0) / maxV) * 160));
+      ctx.fillStyle = row.color;
+      ctx.beginPath();
+      ctx.roundRect(x + 92, ry, bw, 13, 6);
+      ctx.fill();
+
+      ctx.fillStyle = "#111214";
+      ctx.font = "700 12px monospace";
+      ctx.fillText(row.displayValue, x + 260, ry + 11);
+    });
+  };
+
+  let filename = "posada-chelem-resumen.png";
+
+  if (visualSummaryMode === "member") {
+    const m = getSelectedSummaryMember(fin);
+    if (!m) return;
+    filename = `posada-chelem-${m.user.name.toLowerCase().replace(/[^a-z0-9]+/g, "-")}.png`;
+    const color = EPIC_TIER_COLORS[m.tierKey] || "#008F7A";
+    const pct = m.tierKey === "declined" ? 0 : Math.min(100, Math.round((m.effectiveSpend / Math.max(1, fin.referenceShare)) * 100));
+    const items = getMemberItemsSnapshot(m.user.email);
+    const transportText = getMemberTransportLabel(m.user.email);
+
+    ctx.fillStyle = "#8E939E";
+    ctx.font = "600 11px monospace";
+    ctx.fillText("POSADA CHELEM 2026 • TARJETA PERSONAL", 46, 56);
+
+    ctx.fillStyle = "#111214";
+    ctx.font = "700 28px Georgia, serif";
+    ctx.fillText(m.user.name, 46, 90);
+
+    // Badge de rango
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.roundRect(W - 156, 58, 110, 28, 14);
+    ctx.fill();
+    ctx.fillStyle = "#FFFFFF";
+    ctx.font = "700 12px monospace";
+    ctx.textAlign = "center";
+    ctx.fillText(m.tierLabel.toUpperCase(), W - 101, 76);
+    ctx.textAlign = "left";
+
+    drawDonut(120, 190, 56, pct, color, `${pct}%`, "Cuota justa");
+    drawBars(232, 148, [
+      { label: m.user.name.slice(0, 11), value: m.effectiveSpend, displayValue: `$${m.effectiveSpend}`, color },
+      { label: "Cuota justa", value: fin.referenceShare, displayValue: `$${fin.referenceShare}`, color: "#008F7A" },
+      { label: "Personal", value: m.personalPaid, displayValue: `$${m.personalPaid}`, color: "#D97706" }
+    ]);
+
+    ctx.fillStyle = "#575B66";
+    ctx.font = "600 12px sans-serif";
+    ctx.fillText(`Transporte: ${transportText}`, 46, 285);
+
+    ctx.fillStyle = "#111214";
+    ctx.font = "700 12px monospace";
+    ctx.fillText(`INSUMOS (${items.length}):`, 46, 316);
+    ctx.font = "500 12px sans-serif";
+    ctx.fillStyle = "#374151";
+    const lines = items.length > 0
+      ? items.slice(0, 4).map(it => `• ${it.name}${it.nonEdible ? " (Equipo $0)" : ""}`)
+      : ["• Sin insumos asignados todavía"];
+    lines.forEach((ln, idx) => ctx.fillText(ln, 46, 338 + idx * 20));
+  } else {
+    filename = "posada-chelem-estado-general.png";
+    const confirmedCount = (attendeesList || []).filter(u => u.attendance === "confirmed").length;
+    const totalGuests = (attendeesList || []).length || 13;
+    const totalSeats = (carsList || []).reduce((acc, c) => acc + (Number(c.seats) || 0) + 1, 0);
+    const tierCounts = { leader: 0, pillar: 0, booster: 0, active: 0, pending: 0 };
+    (fin.members || []).forEach(m => { if (tierCounts[m.tierKey] !== undefined) tierCounts[m.tierKey] += 1; });
+
+    ctx.fillStyle = "#8E939E";
+    ctx.font = "600 11px monospace";
+    ctx.fillText("POSADA CHELEM 2026 • SÁBADO 19 DIC", 46, 56);
+
+    ctx.fillStyle = "#111214";
+    ctx.font = "700 28px Georgia, serif";
+    ctx.fillText("Estado General", 46, 90);
+
+    drawDonut(120, 195, 56, fin.progressPct, "#008F7A", `${fin.progressPct}%`, `${fin.filledSlots}/${fin.totalSlots} insumos`);
+    drawBars(232, 128, [
+      { label: "Líder", value: tierCounts.leader, displayValue: `${tierCounts.leader}`, color: "#DC2626" },
+      { label: "Pilar", value: tierCounts.pillar, displayValue: `${tierCounts.pillar}`, color: "#D97706" },
+      { label: "Impulsor", value: tierCounts.booster, displayValue: `${tierCounts.booster}`, color: "#7C3AED" },
+      { label: "Activo", value: tierCounts.active, displayValue: `${tierCounts.active}`, color: "#2563EB" },
+      { label: "Pendiente", value: tierCounts.pending, displayValue: `${tierCounts.pending}`, color: "#94A3B8" }
+    ]);
+
+    ctx.fillStyle = "#111214";
+    ctx.font = "700 13px monospace";
+    ctx.fillText(`Confirmados: ${confirmedCount}/${totalGuests}   |   Asientos: ${totalSeats}/${totalGuests}`, 46, 330);
+    ctx.fillText(`Cuota justa: $${fin.referenceShare} MXN   |   Comunitario: $${fin.totalCommunityReal} MXN`, 46, 356);
+  }
+
+  ctx.fillStyle = "#8E939E";
+  ctx.font = "600 10px monospace";
+  ctx.fillText("el pusio 2026 • organización colaborativa", 46, H - 36);
+
+  const link = document.createElement("a");
+  link.download = filename;
+  link.href = canvas.toDataURL("image/png");
+  link.click();
+  showToast("Imagen PNG HD descargada");
+}
