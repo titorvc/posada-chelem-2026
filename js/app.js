@@ -1436,15 +1436,42 @@ function togglePusioChat(forceState) {
   const panel = document.getElementById("pusioFloatingChat");
   const btn = document.getElementById("btnTogglePusioChat");
   if (!panel) return;
-  const shouldOpen = typeof forceState === "boolean" ? forceState : panel.classList.contains("hidden");
-  panel.classList.toggle("hidden", !shouldOpen);
-  if (btn) btn.setAttribute("aria-expanded", shouldOpen ? "true" : "false");
+  const isCurrentlyOpen = panel.classList.contains("is-open");
+  const shouldOpen = typeof forceState === "boolean" ? forceState : !isCurrentlyOpen;
+  panel.classList.toggle("is-open", shouldOpen);
+  panel.setAttribute("aria-hidden", shouldOpen ? "false" : "true");
+  if (btn) {
+    btn.classList.toggle("is-active", shouldOpen);
+    btn.setAttribute("aria-expanded", shouldOpen ? "true" : "false");
+  }
   if (shouldOpen) {
     renderDynamicSparks();
     const input = document.getElementById("agendaProposalInput");
-    if (input) setTimeout(() => input.focus(), 120);
+    if (input) setTimeout(() => input.focus(), 180);
   }
 }
+
+// Cierre suave de Pus.io al hacer clic fuera o presionar Escape
+document.addEventListener("click", (e) => {
+  const root = document.getElementById("pusioFloatingRoot");
+  const panel = document.getElementById("pusioFloatingChat");
+  if (!root || !panel || !panel.classList.contains("is-open")) return;
+  if (!root.contains(e.target)) {
+    togglePusioChat(false);
+  }
+});
+
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") {
+    const panel = document.getElementById("pusioFloatingChat");
+    if (panel && panel.classList.contains("is-open")) {
+      togglePusioChat(false);
+    }
+    if (typeof closePlanDetailDrawer === "function" && activeDrawerCollabId) {
+      closePlanDetailDrawer();
+    }
+  }
+});
 
 function focusPusioWithPrompt(prefix = "") {
   togglePusioChat(true);
@@ -3380,24 +3407,18 @@ let agendaBoardView = "all";
 
 function setAgendaBoardView(view) {
   agendaBoardView = view || "all";
+  if (agendaBoardView === "unclaimed" || agendaBoardView === "mine") {
+    itemResponsibilityFilter = agendaBoardView;
+  } else {
+    itemResponsibilityFilter = "all";
+  }
   const bar = document.getElementById("agendaViewFilterBar");
   if (bar) {
     bar.querySelectorAll(".agenda-view-pill").forEach(btn => {
       btn.classList.toggle("active", btn.getAttribute("data-board-view") === agendaBoardView);
     });
   }
-  const grid = document.getElementById("agendaColumnsGrid");
-  const colFood = document.getElementById("agendaColFood");
-  const colAct = document.getElementById("agendaColActivity");
-  if (grid) {
-    grid.classList.toggle("view-single-col", agendaBoardView !== "all");
-  }
-  if (colFood) {
-    colFood.classList.toggle("is-hidden-col", agendaBoardView === "activity");
-  }
-  if (colAct) {
-    colAct.classList.toggle("is-hidden-col", agendaBoardView === "food");
-  }
+  renderAgendaBoards();
 }
 
 function toggleActivitiesGuideDrawer() {
@@ -7267,11 +7288,15 @@ function handlePlanCardDragStart(e, collabId) {
     e.dataTransfer.setData("text/plain", String(collabId));
   }
   if (e.currentTarget) e.currentTarget.classList.add("is-dragging");
+  const boardRoot = document.getElementById("chronologicalBoardRoot");
+  if (boardRoot) boardRoot.classList.add("is-dragging-any");
 }
 
 function handlePlanCardDragEnd(e) {
   if (e.currentTarget) e.currentTarget.classList.remove("is-dragging");
   document.querySelectorAll(".schedule-block-drop.is-drop-over").forEach(el => el.classList.remove("is-drop-over"));
+  const boardRoot = document.getElementById("chronologicalBoardRoot");
+  if (boardRoot) boardRoot.classList.remove("is-dragging-any");
   draggedPlanCardId = null;
 }
 
@@ -7451,17 +7476,34 @@ function renderChronologicalBoard() {
   const activePlans = (collaborations || []).filter(c => c.decisionStatus !== "cancelled");
   const cancelledPlans = (collaborations || []).filter(c => c.decisionStatus === "cancelled");
 
-  const filterByCat = (c) => {
+  const matchesActiveFilter = (c) => {
     if (agendaBoardView === "all") return true;
+    if (agendaBoardView === "confirmed") return c.decisionStatus === "confirmed";
     const isFood = (c.category || "").toLowerCase().includes("comida") || (c.category || "").toLowerCase().includes("bebida");
-    return agendaBoardView === "food" ? isFood : !isFood;
+    if (agendaBoardView === "food") return isFood;
+    if (agendaBoardView === "activity") return !isFood;
+    if (agendaBoardView === "unclaimed") {
+      const hasFreeItem = (c.items || []).some(it => getItemClaimers(it).length === 0);
+      const hasFreeGame = (c.boardGames || []).some(g => !g.ownerEmail);
+      return hasFreeItem || hasFreeGame;
+    }
+    if (agendaBoardView === "mine") {
+      if (!currentUser) return false;
+      const em = currentUser.email.toLowerCase();
+      const hasMyItem = (c.items || []).some(it => getItemClaimers(it).some(cl => (cl.email || "").toLowerCase() === em));
+      const hasMyGame = (c.boardGames || []).some(g => (g.ownerEmail || "").toLowerCase() === em);
+      return hasMyItem || hasMyGame;
+    }
+    return true;
   };
 
   boardRoot.innerHTML = "";
+  const isStrictFilter = agendaBoardView !== "all";
+  let totalVisibleCards = 0;
 
   SCHEDULE_BLOCKS.forEach(block => {
     const blockPlans = activePlans
-      .filter(c => (c.stage || "stage2") === block.key && filterByCat(c))
+      .filter(c => (c.stage || "stage2") === block.key && matchesActiveFilter(c))
       .sort((a, b) => {
         if ((a.decisionStatus === "confirmed") !== (b.decisionStatus === "confirmed")) {
           return a.decisionStatus === "confirmed" ? -1 : 1;
@@ -7472,8 +7514,11 @@ function renderChronologicalBoard() {
         return ((b.votes || []).length - (a.votes || []).length);
       });
 
+    totalVisibleCards += blockPlans.length;
+
     const section = document.createElement("div");
-    section.className = `schedule-block-drop ${block.theme}`;
+    const hideWhenEmpty = isStrictFilter && blockPlans.length === 0;
+    section.className = `schedule-block-drop ${block.theme} ${hideWhenEmpty ? "is-empty-filtered" : ""}`;
     section.setAttribute("data-schedule-block", block.key);
     section.ondragover = handleScheduleBlockDragOver;
     section.ondragleave = handleScheduleBlockDragLeave;
@@ -7492,8 +7537,15 @@ function renderChronologicalBoard() {
     `;
 
     const cardsWrap = section.querySelector(`#scheduleCards_${block.key}`);
+    if (planLayoutMode === "agenda") {
+      cardsWrap.className = "agenda-list-rows";
+    }
     if (blockPlans.length === 0) {
-      cardsWrap.innerHTML = `<div class="schedule-empty-drop">Arrastra una tarjeta aquí o propón una con Pus.io</div>`;
+      cardsWrap.innerHTML = `<div class="schedule-empty-drop">Arrastra una tarjeta aquí</div>`;
+    } else if (planLayoutMode === "agenda") {
+      blockPlans.forEach(plan => {
+        cardsWrap.appendChild(createAgendaListRow(plan, block));
+      });
     } else {
       blockPlans.forEach(plan => {
         cardsWrap.appendChild(createChronologicalPlanCard(plan, block));
@@ -7502,6 +7554,19 @@ function renderChronologicalBoard() {
 
     boardRoot.appendChild(section);
   });
+
+  syncPlanLayoutButtons();
+  if (activeDrawerCollabId) {
+    renderPlanDetailDrawer();
+  }
+
+  if (totalVisibleCards === 0 && isStrictFilter) {
+    const emptyBox = document.createElement("div");
+    emptyBox.className = "schedule-empty-drop";
+    emptyBox.style.padding = "24px 16px";
+    emptyBox.innerHTML = `No hay actividades en este filtro todavía. <button type="button" class="btn btn-secondary btn-sm" style="margin-left:8px;" onclick="setAgendaBoardView('all')">Ver todo</button>`;
+    boardRoot.appendChild(emptyBox);
+  }
 
   if (cancelledCountEl) cancelledCountEl.textContent = String(cancelledPlans.length);
   if (cancelledContainer) {
@@ -7524,36 +7589,74 @@ function renderChronologicalBoard() {
 
 function createChronologicalPlanCard(collab, block) {
   const card = createPlanCardElement(collab, block.theme);
+  card.classList.add("plan-card-ultra-clean");
   card.setAttribute("draggable", "true");
   card.ondragstart = (e) => handlePlanCardDragStart(e, collab.id);
   card.ondragend = handlePlanCardDragEnd;
   if (collab.decisionStatus === "confirmed") card.classList.add("is-decision-confirmed");
 
-  // Barra ultra-compacta de control: Drag, Hora, Bloque, Decisión (Propuesta/Elegida/Descartar), ↑/↓
-  const ctrlBar = document.createElement("div");
-  ctrlBar.className = "plan-zen-controls";
-  ctrlBar.onclick = (e) => e.stopPropagation();
-
+  // Reemplazar encabezado recargado por una sola fila minimalista (4 elementos: drag, título+hora, voto, progreso)
+  const oldHead = card.querySelector(".plan-card-head");
   const isConfirmed = collab.decisionStatus === "confirmed";
-  ctrlBar.innerHTML = `
-    <span class="plan-drag-handle" title="Arrastra para mover a otro horario">&#8942;&#8942;</span>
-    <span class="plan-time-badge" style="color:${block.accent};">${collab.approxTime || block.defaultTime}</span>
-    <select class="plan-stage-mini-select" aria-label="Cambiar bloque horario" onchange="setCollabSchedule(${collab.id}, this.value)">
-      ${SCHEDULE_BLOCKS.map(b => `<option value="${b.key}" ${b.key === collab.stage ? "selected" : ""}>${b.label.split("·")[0].trim()}</option>`).join("")}
-    </select>
-    <div class="plan-zen-right-btns">
-      <button type="button" class="plan-mini-btn ${isConfirmed ? "is-confirmed-btn" : ""}" onclick="setCollabDecisionStatus(${collab.id}, '${isConfirmed ? "proposed" : "confirmed"}')" title="${isConfirmed ? "Quitar confirmación" : "Confirmar como actividad elegida"}">
-        ${isConfirmed ? "✓ Elegida" : "Elegir"}
-      </button>
-      <button type="button" class="plan-mini-btn is-cancel-btn" onclick="setCollabDecisionStatus(${collab.id}, 'cancelled')" title="Descartar / cancelar esta opción">Descartar</button>
-      <button type="button" class="plan-mini-btn" onclick="moveCollabOrder(${collab.id}, -1)" title="Subir">&#8593;</button>
-      <button type="button" class="plan-mini-btn" onclick="moveCollabOrder(${collab.id}, 1)" title="Bajar">&#8595;</button>
-    </div>
-  `;
-  card.insertBefore(ctrlBar, card.firstChild);
+  const isExpanded = card.classList.contains("is-expanded");
+  const votes = Array.isArray(collab.votes) ? collab.votes : [];
+  const hasVoted = Boolean(currentUser && votes.some(v => (v || "").toLowerCase() === currentUser.email.toLowerCase()));
+  const totalItems = (collab.items || []).length;
+  const claimedItems = (collab.items || []).filter(i => getItemClaimers(i).length > 0).length;
 
-  // Si es Hub de Juegos de Mesa: inyectar sub-votación + solicitudes dentro del cuerpo desplegable
+  let compactCount = `${claimedItems}/${totalItems}`;
+  if (collab.specialType === "boardgames_hub") {
+    compactCount = `${(collab.boardGames || []).length} juegos`;
+  } else if (collab.specialType === "instagram_hub") {
+    compactCount = `${(collab.reels || []).length} reels`;
+  }
+
+  if (oldHead) {
+    oldHead.className = "plan-card-head plan-head-ultra";
+    oldHead.innerHTML = `
+      <div class="plan-ultra-left">
+        <span class="plan-drag-handle" onclick="event.stopPropagation()" title="Arrastra para mover de horario">&#8942;&#8942;</span>
+        <div class="plan-ultra-title-wrap">
+          <div class="plan-ultra-title-row">
+            ${isConfirmed ? `<span class="plan-chosen-dot" title="Actividad elegida"></span>` : ""}
+            <h4 class="plan-card-title">${collab.title}</h4>
+          </div>
+          <span class="plan-ultra-meta" style="color:${block.accent};">${collab.approxTime || block.defaultTime}${isConfirmed ? " · Elegida" : ""}</span>
+        </div>
+      </div>
+      <div class="plan-ultra-right">
+        <button type="button" class="btn-vote-collab ${hasVoted ? "is-voted" : ""}" onclick="event.stopPropagation(); toggleVoteCollab(${collab.id})" title="${hasVoted ? "Quitar voto" : "Votar"}">&#9650; ${votes.length}</button>
+        <span class="plan-ultra-count">${compactCount}</span>
+        <svg class="chevron-expand-icon ${isExpanded ? "rotated" : ""}" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
+      </div>
+    `;
+  }
+
+  // Ocultar botón X flotante de esquina (los controles viven ordenados dentro del cuerpo al abrir)
+  const cornerDel = card.querySelector(".plan-delete-corner-btn");
+  if (cornerDel) cornerDel.remove();
+
+  // Controles de decisión, horario y orden DENTRO del cuerpo desplegable (cero ruido cuando está cerrada)
   const bodyEl = card.querySelector(".plan-body-collapsible");
+  if (bodyEl) {
+    const ctrlBar = document.createElement("div");
+    ctrlBar.className = "plan-zen-controls plan-zen-controls-inside";
+    ctrlBar.onclick = (e) => e.stopPropagation();
+    ctrlBar.innerHTML = `
+      <select class="plan-stage-mini-select" aria-label="Cambiar bloque horario" onchange="setCollabSchedule(${collab.id}, this.value)">
+        ${SCHEDULE_BLOCKS.map(b => `<option value="${b.key}" ${b.key === collab.stage ? "selected" : ""}>${b.label.split("·")[0].trim()}</option>`).join("")}
+      </select>
+      <div class="plan-zen-right-btns">
+        <button type="button" class="plan-mini-btn ${isConfirmed ? "is-confirmed-btn" : ""}" onclick="setCollabDecisionStatus(${collab.id}, '${isConfirmed ? "proposed" : "confirmed"}')">
+          ${isConfirmed ? "✓ Elegida" : "Elegir"}
+        </button>
+        <button type="button" class="plan-mini-btn is-cancel-btn" onclick="setCollabDecisionStatus(${collab.id}, 'cancelled')">Descartar</button>
+        <button type="button" class="plan-mini-btn" onclick="moveCollabOrder(${collab.id}, -1)" title="Subir">&#8593;</button>
+        <button type="button" class="plan-mini-btn" onclick="moveCollabOrder(${collab.id}, 1)" title="Bajar">&#8595;</button>
+      </div>
+    `;
+    bodyEl.insertBefore(ctrlBar, bodyEl.firstChild);
+  }
   if (bodyEl && collab.specialType === "boardgames_hub") {
     const games = [...(collab.boardGames || [])].sort((a, b) => (b.votes || []).length - (a.votes || []).length);
     const hub = document.createElement("div");
@@ -7639,3 +7742,118 @@ window.toggleVoteInstagramReel = toggleVoteInstagramReel;
 window.renameInstagramReel = renameInstagramReel;
 window.addInstagramReelOption = addInstagramReelOption;
 window.setActiveMainTab = setActiveMainTab;
+
+
+// ============================================================================
+// CONMUTADOR TARJETAS / AGENDA COMPACTA + PANEL LATERAL DESLIZABLE
+// ============================================================================
+let planLayoutMode = (typeof localStorage !== "undefined" && localStorage.getItem("posada_plan_layout_v1")) || "cards";
+let activeDrawerCollabId = null;
+
+function syncPlanLayoutButtons() {
+  const sw = document.getElementById("planLayoutSwitcher");
+  if (!sw) return;
+  sw.querySelectorAll("[data-plan-layout]").forEach(btn => {
+    btn.classList.toggle("active", btn.getAttribute("data-plan-layout") === planLayoutMode);
+  });
+}
+
+function setPlanLayoutMode(mode = "cards") {
+  planLayoutMode = mode === "agenda" ? "agenda" : "cards";
+  try { localStorage.setItem("posada_plan_layout_v1", planLayoutMode); } catch (e) {}
+  syncPlanLayoutButtons();
+  renderAgendaBoards();
+}
+
+function createAgendaListRow(collab, block) {
+  const row = document.createElement("div");
+  const isConfirmed = collab.decisionStatus === "confirmed";
+  const votes = Array.isArray(collab.votes) ? collab.votes : [];
+  const hasVoted = Boolean(currentUser && votes.some(v => (v || "").toLowerCase() === currentUser.email.toLowerCase()));
+  const totalItems = (collab.items || []).length;
+  const claimedItems = (collab.items || []).filter(i => getItemClaimers(i).length > 0).length;
+
+  let compactCount = `${claimedItems}/${totalItems}`;
+  if (collab.specialType === "boardgames_hub") {
+    compactCount = `${(collab.boardGames || []).length} juegos`;
+  } else if (collab.specialType === "instagram_hub") {
+    compactCount = `${(collab.reels || []).length} reels`;
+  }
+
+  row.className = `agenda-list-row ${block.theme} ${isConfirmed ? "is-decision-confirmed" : ""}`;
+  row.setAttribute("draggable", "true");
+  row.ondragstart = (e) => handlePlanCardDragStart(e, collab.id);
+  row.ondragend = handlePlanCardDragEnd;
+  row.onclick = () => openPlanDetailDrawer(collab.id);
+
+  row.innerHTML = `
+    <div class="agenda-row-left">
+      <span class="plan-drag-handle" onclick="event.stopPropagation()" title="Arrastra para mover de horario">&#8942;&#8942;</span>
+      <span class="agenda-row-time" style="color:${block.accent};">${collab.approxTime || block.defaultTime}</span>
+      ${isConfirmed ? `<span class="plan-chosen-dot" title="Elegida"></span>` : ""}
+      <span class="agenda-row-title">${collab.title}</span>
+    </div>
+    <div class="agenda-row-right">
+      <button type="button" class="btn-vote-collab ${hasVoted ? "is-voted" : ""}" onclick="event.stopPropagation(); toggleVoteCollab(${collab.id})" title="${hasVoted ? "Quitar voto" : "Votar"}">&#9650; ${votes.length}</button>
+      <span class="plan-ultra-count">${compactCount}</span>
+      <span class="agenda-row-arrow" aria-hidden="true">&rarr;</span>
+    </div>
+  `;
+  return row;
+}
+
+function renderPlanDetailDrawer() {
+  const drawer = document.getElementById("planDetailDrawer");
+  const body = document.getElementById("planDetailDrawerBody");
+  const lbl = document.getElementById("planDrawerBlockLabel");
+  if (!drawer || !body) return;
+
+  const collab = (collaborations || []).find(c => String(c.id) === String(activeDrawerCollabId));
+  if (!collab || collab.decisionStatus === "cancelled") {
+    closePlanDetailDrawer();
+    return;
+  }
+
+  const block = SCHEDULE_BLOCKS.find(b => b.key === (collab.stage || "stage2")) || SCHEDULE_BLOCKS[1];
+  if (lbl) lbl.textContent = `${block.label} · ${collab.approxTime || block.defaultTime}`;
+
+  expandedPlanIds.add(collab.id);
+  const fullCard = createChronologicalPlanCard(collab, block);
+  fullCard.removeAttribute("draggable");
+  fullCard.classList.add("is-in-drawer");
+  body.innerHTML = "";
+  body.appendChild(fullCard);
+}
+
+function openPlanDetailDrawer(collabId) {
+  activeDrawerCollabId = collabId;
+  renderPlanDetailDrawer();
+  const drawer = document.getElementById("planDetailDrawer");
+  const backdrop = document.getElementById("planDetailDrawerBackdrop");
+  if (drawer) {
+    drawer.classList.add("is-open");
+    drawer.setAttribute("aria-hidden", "false");
+  }
+  if (backdrop) {
+    backdrop.classList.add("is-open");
+    backdrop.setAttribute("aria-hidden", "false");
+  }
+}
+
+function closePlanDetailDrawer() {
+  activeDrawerCollabId = null;
+  const drawer = document.getElementById("planDetailDrawer");
+  const backdrop = document.getElementById("planDetailDrawerBackdrop");
+  if (drawer) {
+    drawer.classList.remove("is-open");
+    drawer.setAttribute("aria-hidden", "true");
+  }
+  if (backdrop) {
+    backdrop.classList.remove("is-open");
+    backdrop.setAttribute("aria-hidden", "true");
+  }
+}
+
+window.setPlanLayoutMode = setPlanLayoutMode;
+window.openPlanDetailDrawer = openPlanDetailDrawer;
+window.closePlanDetailDrawer = closePlanDetailDrawer;

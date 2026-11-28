@@ -8,7 +8,7 @@
   <link rel="apple-touch-icon" href="favicon.svg?v=1">
   <meta name="theme-color" content="#00A896">
 
-  <link rel="stylesheet" href="css/style.css?v=20261128_02">
+  <link rel="stylesheet" href="css/style.css?v=20261128_03">
 
   <meta property="og:title" content="Posada Chelem 2026">
   <meta property="og:description" content="Organización minimalista por horarios, votaciones, caravana y gastos para la posada en Chelem.">
@@ -61,9 +61,6 @@
         <div class="cd-unit">Seg</div>
       </div>
     </div>
-
-    <!-- CLIMA EN VIVO DE CHELEM -->
-    <div id="chelemWeatherBar" class="chelem-weather-strip hidden" aria-live="polite"></div>
   </section>
 
   <!-- NAVEGACIÓN PRINCIPAL POR 4 PESTAÑAS LIMPIAS -->
@@ -96,23 +93,22 @@
     <!-- PESTAÑA 1: PLAN & HORARIOS (TABLERO CRONOLÓGICO UNIFICADO + BÁSICOS) -->
     <div id="panePlan" data-main-tab-pane="tab-plan" class="zen-tab-pane">
       <section id="activitiesSection" class="minimal-section activities-section">
-        <div id="plansIntroAnchor" class="section-head-row">
-          <div>
-            <span class="section-eyebrow">Horarios, Votaciones &amp; Decisiones &bull; Arrastra o reacomoda</span>
-            <h2 class="section-title">Plan de la Posada</h2>
-          </div>
+        <div id="plansIntroAnchor" class="section-head-row plan-head-minimal">
+          <h2 class="section-title">Plan</h2>
 
           <div class="plans-toolbar-actions">
-            <div id="agendaViewFilterBar" class="agenda-view-switcher" role="tablist" aria-label="Filtrar por tipo">
-              <button type="button" class="agenda-view-pill active" data-board-view="all" onclick="setAgendaBoardView('all')">Todo</button>
-              <button type="button" class="agenda-view-pill" data-board-view="food" onclick="setAgendaBoardView('food')">Comida</button>
-              <button type="button" class="agenda-view-pill" data-board-view="activity" onclick="setAgendaBoardView('activity')">Juegos &amp; DJ</button>
+            <div id="planLayoutSwitcher" class="agenda-view-switcher" role="tablist" aria-label="Formato de vista">
+              <button type="button" class="agenda-view-pill active" data-plan-layout="cards" onclick="setPlanLayoutMode('cards')">Tarjetas</button>
+              <button type="button" class="agenda-view-pill" data-plan-layout="agenda" onclick="setPlanLayoutMode('agenda')">Agenda</button>
             </div>
 
-            <div id="itemResponsibilityFilterBar" class="agenda-view-switcher" role="tablist" aria-label="Filtrar por responsable">
-              <button type="button" class="agenda-view-pill active" data-resp-filter="all" onclick="setResponsibilityFilter('all')">Todos</button>
-              <button type="button" class="agenda-view-pill" data-resp-filter="unclaimed" onclick="setResponsibilityFilter('unclaimed')">Sin responsable</button>
-              <button type="button" class="agenda-view-pill" data-resp-filter="mine" onclick="setResponsibilityFilter('mine')">Mis insumos</button>
+            <div id="agendaViewFilterBar" class="agenda-view-switcher" role="tablist" aria-label="Filtrar actividades">
+              <button type="button" class="agenda-view-pill active" data-board-view="all" onclick="setAgendaBoardView('all')">Todo</button>
+              <button type="button" class="agenda-view-pill" data-board-view="confirmed" onclick="setAgendaBoardView('confirmed')">Elegidas</button>
+              <button type="button" class="agenda-view-pill" data-board-view="food" onclick="setAgendaBoardView('food')">Comida</button>
+              <button type="button" class="agenda-view-pill" data-board-view="activity" onclick="setAgendaBoardView('activity')">Juegos &amp; DJ</button>
+              <button type="button" class="agenda-view-pill" data-board-view="unclaimed" onclick="setAgendaBoardView('unclaimed')">Sin responsable</button>
+              <button type="button" class="agenda-view-pill" data-board-view="mine" onclick="setAgendaBoardView('mine')">Mis insumos</button>
             </div>
 
             <button type="button" class="btn btn-pusio btn-sm" onclick="focusPusioWithPrompt('')">+ Proponer</button>
@@ -365,7 +361,7 @@
        CHAT PUS.IO MINIMALISTA Y OCULTABLE (BOTÓN FLOTANTE + PANEL DESPLEGABLE)
        ====================================================================== -->
   <div id="pusioFloatingRoot" class="pusio-floating-root">
-    <aside id="pusioFloatingChat" class="pusio-floating-panel hidden" aria-label="Chat organizacional Pus.io">
+    <aside id="pusioFloatingChat" class="pusio-floating-panel" aria-hidden="true" aria-label="Chat organizacional Pus.io">
       <div class="pusio-panel-header">
         <div class="pusio-panel-identity">
           <div id="pusioMascotWrap" class="pusio-mini-avatar"></div>
@@ -751,10 +747,20 @@
     </div>
   </div>
 
+  <!-- PANEL LATERAL LIMPIO PARA VISTA AGENDA -->
+  <div id="planDetailDrawerBackdrop" class="plan-drawer-backdrop" aria-hidden="true" onclick="closePlanDetailDrawer()"></div>
+  <aside id="planDetailDrawer" class="plan-detail-drawer" aria-hidden="true" aria-label="Detalle de actividad">
+    <div class="plan-drawer-header">
+      <span id="planDrawerBlockLabel" class="section-eyebrow" style="margin:0;">Detalle de actividad</span>
+      <button type="button" class="modal-close-btn" onclick="closePlanDetailDrawer()" title="Cerrar panel">&times;</button>
+    </div>
+    <div id="planDetailDrawerBody" class="plan-drawer-body"></div>
+  </aside>
+
   <div id="toastNotice" class="toast-notice">Guardado</div>
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="js/bottts_parts.js?v=20261119_0358"></script>
-  <script src="js/app.js?v=20261128_02"></script>
+  <script src="js/app.js?v=20261128_03"></script>
 </body>
 </html>

@@ -9991,3 +9991,394 @@ body {
     font-size: 1rem;
   }
 }
+
+
+/* ==========================================================================
+   PULIDO ULTRA-MINIMALISTA 4.1: TARJETAS DE 1 FILA, ATMÓSFERA POR HORARIO,
+   FILTROS ESTRICTOS Y PUS.IO DISCRETO + ANIMADO
+   ========================================================================== */
+
+.plan-head-minimal {
+  align-items: center;
+  margin-bottom: 14px;
+}
+
+/* Transición suave al cambiar de pestaña */
+@keyframes zenFadeIn {
+  from { opacity: 0; transform: translateY(6px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+
+.zen-tab-pane:not(.hidden) {
+  animation: zenFadeIn 0.22s var(--ease);
+}
+
+/* Ocultar bloques vacíos cuando hay filtro estricto (revelarlos al arrastrar) */
+.schedule-block-drop.is-empty-filtered {
+  display: none;
+}
+
+.chronological-board-root.is-dragging-any .schedule-block-drop.is-empty-filtered {
+  display: block;
+  opacity: 0.85;
+  border-style: dashed;
+}
+
+/* Tarjeta ultra-limpia de 1 fila colapsada */
+.plan-card-ultra-clean {
+  padding: 0 !important;
+  border-radius: 14px !important;
+  border: 1px solid var(--border) !important;
+  box-shadow: none !important;
+  overflow: hidden;
+  transition: transform 0.16s var(--ease), border-color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.plan-card-ultra-clean:hover {
+  transform: translateY(-1px);
+  box-shadow: var(--shadow-sm) !important;
+}
+
+/* Identidad visual marcada por horario (Tarde / Noche / Trasnoche / Mañana) */
+.plan-card-ultra-clean.block-amber {
+  border-left: 4px solid #D97706 !important;
+  background: #FFFDF7 !important;
+}
+.plan-card-ultra-clean.block-amber .plan-ultra-meta {
+  background: #FEF3C7;
+  color: #B45309 !important;
+}
+
+.plan-card-ultra-clean.block-teal {
+  border-left: 4px solid #008F7A !important;
+  background: #F9FEFC !important;
+}
+.plan-card-ultra-clean.block-teal .plan-ultra-meta {
+  background: #E8F6F3;
+  color: #007060 !important;
+}
+
+.plan-card-ultra-clean.block-indigo {
+  border-left: 4px solid #818CF8 !important;
+  background: #171A2E !important;
+  border-color: rgba(129, 140, 248, 0.28) !important;
+  color: #F1F5F9;
+}
+.plan-card-ultra-clean.block-indigo .plan-card-title {
+  color: #F8FAFC !important;
+}
+.plan-card-ultra-clean.block-indigo .plan-ultra-meta {
+  background: rgba(129, 140, 248, 0.2);
+  color: #C7D2FE !important;
+}
+.plan-card-ultra-clean.block-indigo .plan-ultra-count,
+.plan-card-ultra-clean.block-indigo .plan-drag-handle,
+.plan-card-ultra-clean.block-indigo .chevron-expand-icon {
+  color: #94A3B8;
+}
+.plan-card-ultra-clean.block-indigo .btn-vote-collab {
+  background: rgba(255, 255, 255, 0.08);
+  border-color: rgba(255, 255, 255, 0.18);
+  color: #E2E8F0;
+}
+.plan-card-ultra-clean.block-indigo .btn-vote-collab.is-voted {
+  background: #6366F1;
+  border-color: #6366F1;
+  color: #FFFFFF;
+}
+.plan-card-ultra-clean.block-indigo .plan-body-collapsible {
+  background: var(--bg-card);
+  color: var(--ink);
+}
+
+.plan-card-ultra-clean.block-blue {
+  border-left: 4px solid #2563EB !important;
+  background: #F8FBFF !important;
+}
+.plan-card-ultra-clean.block-blue .plan-ultra-meta {
+  background: #EFF6FF;
+  color: #1D4ED8 !important;
+}
+
+.plan-head-ultra {
+  display: flex !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+  gap: 10px !important;
+  padding: 12px 14px !important;
+  cursor: pointer;
+}
+
+.plan-ultra-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex: 1;
+}
+
+.plan-ultra-title-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.plan-ultra-title-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.plan-card-ultra-clean .plan-card-title {
+  font-size: 0.94rem !important;
+  font-weight: 700;
+  margin: 0 !important;
+  line-height: 1.2;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.plan-chosen-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #008F7A;
+  flex-shrink: 0;
+}
+
+.plan-ultra-meta {
+  display: inline-flex;
+  align-items: center;
+  width: fit-content;
+  font-family: var(--font-mono);
+  font-size: 0.66rem;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: var(--radius-pill);
+}
+
+.plan-ultra-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.plan-ultra-count {
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: var(--ink-muted);
+}
+
+.plan-card-ultra-clean .plan-body-collapsible.open {
+  padding: 0 14px 14px !important;
+  border-top: 1px solid var(--border);
+  animation: zenFadeIn 0.18s var(--ease);
+}
+
+.plan-zen-controls-inside {
+  margin: 10px 0 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px !important;
+  padding: 6px 8px;
+}
+
+/* --- PUS.IO DISCRETO + ANIMACIONES SUAVES (CERO INTRUSIVO) --- */
+@keyframes pusioSoftPulse {
+  0%, 100% { transform: scale(1); opacity: 0.9; }
+  50% { transform: scale(1.25); opacity: 0.45; }
+}
+
+.pusio-fab-btn {
+  padding: 8px 14px !important;
+  background: var(--bg-card) !important;
+  color: var(--ink) !important;
+  border: 1px solid var(--border-hover) !important;
+  box-shadow: 0 6px 18px rgba(17, 18, 20, 0.08) !important;
+  font-size: 0.8rem !important;
+  transition: transform 0.2s var(--ease), box-shadow 0.2s ease, border-color 0.2s ease, background 0.2s ease !important;
+}
+
+.pusio-fab-btn:hover,
+.pusio-fab-btn.is-active {
+  background: var(--teal-tint) !important;
+  border-color: var(--teal-accent) !important;
+  color: var(--teal-accent) !important;
+  transform: translateY(-2px) !important;
+  box-shadow: 0 10px 24px rgba(0, 143, 122, 0.14) !important;
+}
+
+.pusio-fab-dot {
+  background: var(--teal-accent) !important;
+  animation: pusioSoftPulse 2.8s ease-in-out infinite;
+}
+
+.pusio-floating-panel {
+  display: flex !important;
+  opacity: 0;
+  transform: translateY(14px) scale(0.95);
+  transform-origin: bottom right;
+  pointer-events: none;
+  visibility: hidden;
+  transition: opacity 0.22s var(--ease), transform 0.26s var(--ease), visibility 0.22s ease;
+}
+
+.pusio-floating-panel.is-open {
+  opacity: 1;
+  transform: translateY(0) scale(1);
+  pointer-events: auto;
+  visibility: visible;
+}
+
+
+/* --- VISTA AGENDA COMPACTA (1 LÍNEA POR ACTIVIDAD) + PANEL LATERAL --- */
+.agenda-list-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.agenda-list-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: var(--bg-card);
+  cursor: pointer;
+  transition: transform 0.14s var(--ease), border-color 0.14s ease, box-shadow 0.14s ease;
+}
+
+.agenda-list-row:hover {
+  transform: translateX(2px);
+  border-color: var(--border-hover);
+  box-shadow: var(--shadow-sm);
+}
+
+.agenda-list-row.block-amber  { border-left: 4px solid #D97706; background: #FFFDF7; }
+.agenda-list-row.block-teal   { border-left: 4px solid #008F7A; background: #F9FEFC; }
+.agenda-list-row.block-blue   { border-left: 4px solid #2563EB; background: #F8FBFF; }
+.agenda-list-row.block-indigo {
+  border-left: 4px solid #818CF8;
+  background: #171A2E;
+  border-color: rgba(129, 140, 248, 0.28);
+  color: #F8FAFC;
+}
+.agenda-list-row.block-indigo .agenda-row-title { color: #F8FAFC; }
+.agenda-list-row.block-indigo .agenda-row-time  { color: #C7D2FE !important; }
+.agenda-list-row.block-indigo .plan-ultra-count,
+.agenda-list-row.block-indigo .agenda-row-arrow,
+.agenda-list-row.block-indigo .plan-drag-handle { color: #94A3B8; }
+.agenda-list-row.block-indigo .btn-vote-collab {
+  background: rgba(255, 255, 255, 0.08);
+  border-color: rgba(255, 255, 255, 0.18);
+  color: #E2E8F0;
+}
+.agenda-list-row.block-indigo .btn-vote-collab.is-voted {
+  background: #6366F1;
+  border-color: #6366F1;
+  color: #FFFFFF;
+}
+
+.agenda-row-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex: 1;
+}
+
+.agenda-row-time {
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  font-weight: 700;
+  min-width: 42px;
+  flex-shrink: 0;
+}
+
+.agenda-row-title {
+  font-size: 0.88rem;
+  font-weight: 700;
+  color: var(--ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.agenda-row-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.agenda-row-arrow {
+  font-family: var(--font-mono);
+  font-size: 0.82rem;
+  color: var(--ink-muted);
+}
+
+/* Panel lateral deslizable (sin blur/glassmorphism) */
+.plan-drawer-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(17, 18, 20, 0.42);
+  z-index: 980;
+  opacity: 0;
+  pointer-events: none;
+  visibility: hidden;
+  transition: opacity 0.22s ease, visibility 0.22s ease;
+}
+
+.plan-drawer-backdrop.is-open {
+  opacity: 1;
+  pointer-events: auto;
+  visibility: visible;
+}
+
+.plan-detail-drawer {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: min(460px, 100vw);
+  background: var(--bg-page);
+  border-left: 1px solid var(--border);
+  box-shadow: -12px 0 36px rgba(17, 18, 20, 0.12);
+  z-index: 990;
+  display: flex;
+  flex-direction: column;
+  transform: translateX(100%);
+  visibility: hidden;
+  transition: transform 0.28s var(--ease), visibility 0.28s ease;
+}
+
+.plan-detail-drawer.is-open {
+  transform: translateX(0);
+  visibility: visible;
+}
+
+.plan-drawer-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 14px 18px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-card);
+}
+
+.plan-drawer-body {
+  padding: 16px;
+  overflow-y: auto;
+  flex: 1;
+}
+
+.plan-card-ultra-clean.is-in-drawer .plan-drag-handle {
+  display: none;
+}
