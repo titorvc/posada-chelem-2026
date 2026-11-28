@@ -98,7 +98,7 @@ const DEFAULT_ADDITIONALS = [
 ];
 
 // Detector de insumos NO comestibles / equipo de préstamo (no cuentan como gasto: $0 MXN)
-const NON_EDIBLE_REGEX = /laptop|computadora|pc|macbook|equipo\s*de\s*sonido|bocina|parlante|altavoz|audio|amplificador|mezcladora|micr[oó]fono|proyector|pantalla|televisi[oó]n|\btv\b|monitor|nintendo|switch|playstation|\bps[45]\b|xbox|consola|control(es)?|mando(s)?|joystick|cable|hdmi|extensi[oó]n|multicontacto|regulador|cargador|adaptador|hielera|silla|mesa|toldo|sombrilla|asador|parrilla|pinzas|juego\s*de\s*mesa|cartas|baraja|jenga|uno\b|pelota|bal[oó]n|c[aá]mara|tripi[eé]|l[aá]mpara|linterna|ventilador|cobija|sleeping|tienda\s*de\s*campa[ñn]a|toalla|yeti|termo|guitarra|instrumento/i;
+const NON_EDIBLE_REGEX = /laptop|computadora|pc|macbook|equipo\s*de\s*sonido|bocina|parlante|altavoz|audio|amplificador|mezcladora|controlador|\bdj\b|tornamesa|micr[oó]fono|proyector|pantalla|televisi[oó]n|\btv\b|monitor|nintendo|switch|playstation|\bps[45]\b|xbox|consola|control(es)?|mando(s)?|joystick|cable|hdmi|rca|extensi[oó]n|multicontacto|regulador|cargador|adaptador|hielera|silla|mesa|toldo|sombrilla|asador|parrilla|pinzas|juego\s*de\s*mesa|skull\s*king|the\s*mind|isaac|codenames|dnup|splendor|catan|dixit|monopoly|cartas|baraja|jenga|uno\b|pelota|bal[oó]n|c[aá]mara|tripi[eé]|l[aá]mpara|linterna|ventilador|cobija|sleeping|tienda\s*de\s*campa[ñn]a|toalla|yeti|termo|guitarra|instrumento/i;
 
 function isNonEdibleItem(itemOrName) {
   if (!itemOrName) return false;
@@ -1175,6 +1175,9 @@ async function syncFetchFromCloud() {
       if (ensureReyvellCar()) {
         needsCloudCleanup = true;
       }
+      if (typeof ensureCuratedActivities === "function" && ensureCuratedActivities()) {
+        needsCloudCleanup = true;
+      }
 
       renderAll();
       if (needsCloudCleanup) {
@@ -1325,6 +1328,9 @@ function loadState() {
   stripAdditionalsFromCollabs();
   sanitizeAttendeeNames();
   ensureReyvellCar();
+  if (typeof ensureCuratedActivities === "function") {
+    ensureCuratedActivities();
+  }
 
   // Cargar estado actualizado desde la nube Supabase de inmediato
   syncFetchFromCloud();
@@ -1412,10 +1418,18 @@ function initQuickNavScrollSpy() {
 }
 
 function jumpToSection(elementId) {
+  if (elementId === "peopleProgressSection" || elementId === "caravanSection") {
+    setActiveMainTab("tab-people");
+  } else if (elementId === "expensesSection") {
+    setActiveMainTab("tab-expenses");
+  } else if (elementId === "visualSummarySection") {
+    setActiveMainTab("tab-summary");
+  } else if (elementId === "activitiesSection" || elementId === "additionalsSection" || elementId === "plansIntroAnchor") {
+    setActiveMainTab("tab-plan");
+  }
   const el = document.getElementById(elementId);
   if (!el) return;
-  setActiveQuickNavTarget(elementId);
-  el.scrollIntoView({ behavior: "smooth", block: "start" });
+  setTimeout(() => el.scrollIntoView({ behavior: "smooth", block: "start" }), 40);
 }
 
 function togglePusioChat(forceState) {
@@ -2136,7 +2150,10 @@ function renderSummaryPanel() {
       btn.onclick = () => openMemberSummaryModal(person.email || person.id);
 
       const svgIcon = renderRobotSVG(person.robot, null, null, true);
-      const spendText = m.effectiveSpend > 0 ? `$${m.effectiveSpend}` : (m.equipmentCount > 0 ? "Equipo $0" : "$0");
+      const roleBadgesHtml = (Array.isArray(m.roleBadges) && m.roleBadges.length > 0)
+        ? m.roleBadges.map(b => `<span class="epic-role-badge role-${b.toLowerCase()}">${b}</span>`).join("")
+        : "";
+      const scoreText = m.tierKey === "declined" ? "—" : `${m.score || 0} pts`;
 
       btn.innerHTML = `
         <div class="epic-card-top">
@@ -2144,13 +2161,14 @@ function renderSummaryPanel() {
           <div class="epic-card-id">
             <span class="epic-card-name">${person.name}${isMe ? " (Tú)" : ""}</span>
             <span class="epic-card-tier-tag" style="color:${tierColor};">
-              <i class="tier-dot" style="background:${tierColor};"></i>${m.tierLabel}${m.isDriver ? " &bull; VIP" : ""}
+              <i class="tier-dot" style="background:${tierColor};"></i>${m.tierLabel}
             </span>
           </div>
         </div>
+        ${roleBadgesHtml ? `<div class="epic-role-badges-row">${roleBadgesHtml}</div>` : ""}
         <div class="epic-card-metrics">
           <span>${m.itemsCount} aporte${m.itemsCount === 1 ? "" : "s"}</span>
-          <strong>${spendText}</strong>
+          <strong>${scoreText}</strong>
         </div>
         <div class="epic-card-bar">
           <div class="epic-card-bar-fill" style="width:${barPct}%; background:${tierColor};"></div>
@@ -3407,6 +3425,9 @@ function setResponsibilityFilter(mode = "all") {
 }
 
 function renderAgendaBoards() {
+  if (typeof renderChronologicalBoard === "function" && renderChronologicalBoard()) {
+    return;
+  }
   const foodContainer = document.getElementById("foodBoardContainer");
   const activityContainer = document.getElementById("activityBoardContainer");
   const badgeFood = document.getElementById("badgeFoodCount");
@@ -4535,17 +4556,29 @@ function handlePusioMessage(rawText) {
   const text = rawText.trim();
   if (!text) return;
 
+  // Detectar enlaces de Instagram / TikTok y agregarlos directo a "Dinámicas de Instagram"
+  const urlMatches = text.match(/https?:\/\/(?:www\.)?(?:instagram\.com|instagr\.am|tiktok\.com|vm\.tiktok\.com)\/[^\s]+/gi);
+  if (urlMatches && urlMatches.length > 0 && typeof ingestInstagramLinksViaPusio === "function") {
+    ingestInstagramLinksViaPusio(urlMatches, text);
+    return;
+  }
+
   const plan = decomposeProposalIntoTasks(text);
   if (!plan.isActionable) {
     showToast(plan.reply);
     return;
   }
 
+  const inferred = typeof inferActivitySchedule === "function"
+    ? inferActivitySchedule(plan.title, plan.category)
+    : { stage: plan.stage || "stage2", approxTime: "20:00" };
+
   // En lugar de guardar directo al tablero general, lo dejamos como propuesta en preview
   pendingPlanProposal = {
     title: plan.title,
     category: plan.category,
-    stage: plan.stage || "stage2",
+    stage: inferred.stage || plan.stage || "stage2",
+    approxTime: inferred.approxTime || "20:00",
     items: [...plan.items]
   };
 
@@ -6166,27 +6199,57 @@ function computePosadaFinanceAndTiers() {
     }
   });
 
-  // Insumos comprometidos (excluyendo equipo / no comestibles $0)
+  // Insumos comprometidos (excluyendo actividades descartadas/canceladas y equipo $0 del costo)
   let totalSlots = 0;
   let filledSlots = 0;
   let totalEstimatedConsumables = 0;
   const memberMetrics = {};
 
+  const HOST_EMAIL = "reyvelljk87@gmail.com";
+  const ORGANIZER_EMAIL = "titorvc08@gmail.com";
+
   (attendeesList || []).forEach(u => {
     const em = (u.email || "").toLowerCase();
+    const isDriver = (carsList || []).some(c => (c.driverEmail || "").toLowerCase() === em);
+    const isHost = em === HOST_EMAIL;
+    const isOrganizer = em === ORGANIZER_EMAIL;
+    const roleBadges = [];
+    if (isHost) roleBadges.push("Casa");
+    if (isOrganizer) roleBadges.push("Organizador");
+    if (isDriver) roleBadges.push("VIP");
+
     memberMetrics[em] = {
       user: u,
       itemsCount: 0,
       edibleItemsCount: 0,
       equipmentCount: 0,
+      proposalsCount: 0,
+      votesCastCount: 0,
       estimatedCost: 0,
       communityPaid: (realByEmail[em] && realByEmail[em].community) || 0,
       personalPaid: (realByEmail[em] && realByEmail[em].personal) || 0,
-      isDriver: (carsList || []).some(c => (c.driverEmail || "").toLowerCase() === em)
+      isDriver,
+      isHost,
+      isOrganizer,
+      roleBadges
     };
   });
 
   (collaborations || []).forEach(c => {
+    const isCancelled = c.decisionStatus === "cancelled";
+
+    // Contar propuestas y votos emitidos (participación organizacional)
+    const authorEm = (c.authorEmail || "").toLowerCase();
+    if (authorEm && memberMetrics[authorEm]) {
+      memberMetrics[authorEm].proposalsCount += 1;
+    }
+    (Array.isArray(c.votes) ? c.votes : []).forEach(vEm => {
+      const k = (vEm || "").toLowerCase();
+      if (memberMetrics[k]) memberMetrics[k].votesCastCount += 1;
+    });
+
+    if (isCancelled) return;
+
     (c.items || []).forEach(it => {
       totalSlots += 1;
       const claimers = getItemClaimers(it);
@@ -6206,6 +6269,29 @@ function computePosadaFinanceAndTiers() {
           }
         });
       }
+    });
+
+    // Sub-opciones de Juegos de Mesa reclamadas (equipo $0, pero suma aporte integral)
+    (Array.isArray(c.boardGames) ? c.boardGames : []).forEach(bg => {
+      (Array.isArray(bg.votes) ? bg.votes : []).forEach(vEm => {
+        const k = (vEm || "").toLowerCase();
+        if (memberMetrics[k]) memberMetrics[k].votesCastCount += 1;
+      });
+      if (bg.ownerEmail) {
+        const em = bg.ownerEmail.toLowerCase();
+        if (memberMetrics[em]) {
+          memberMetrics[em].itemsCount += 1;
+          memberMetrics[em].equipmentCount += 1;
+        }
+      }
+    });
+
+    // Sub-votos de Reels de Instagram
+    (Array.isArray(c.reels) ? c.reels : []).forEach(rl => {
+      (Array.isArray(rl.votes) ? rl.votes : []).forEach(vEm => {
+        const k = (vEm || "").toLowerCase();
+        if (memberMetrics[k]) memberMetrics[k].votesCastCount += 1;
+      });
     });
   });
 
@@ -6237,16 +6323,30 @@ function computePosadaFinanceAndTiers() {
   const hasRealExpenses = totalCommunityReal > 0;
   const referenceShare = hasRealExpenses ? fairCommunityShare : fairEstimatedShare;
 
+  // NUEVA FILOSOFÍA DE RANGO: Aporte Integral (no tamaño de cartera)
   const list = Object.values(memberMetrics).map(m => {
     const effectiveSpend = hasRealExpenses ? m.communityPaid : m.estimatedCost;
     const balance = m.user.attendance === "declined" ? 0 : (effectiveSpend - referenceShare);
-    const score = (m.communityPaid * 1.2) + (m.estimatedCost * 0.6) + (m.itemsCount * 90) + (m.isDriver ? 250 : 0);
+
+    const attPts = m.user.attendance === "confirmed" ? 10 : 0;
+    const hostPts = m.isHost ? 35 : 0;
+    const orgPts = m.isOrganizer ? 30 : 0;
+    const driverPts = m.isDriver ? 35 : 0;
+    const itemsPts = m.itemsCount * 15; // Comestibles y equipo $0 valen exactamente igual
+    const participationPts = Math.min(10, (m.proposalsCount * 5) + (m.votesCastCount * 2));
+    const communityFundPts = m.communityPaid > 0 ? 15 : 0; // Fijo, no por monto
+
+    const score = attPts + hostPts + orgPts + driverPts + itemsPts + participationPts + communityFundPts;
     return { ...m, effectiveSpend, balance, score };
   });
 
-  const maxScore = Math.max(1, ...list.filter(x => x.user.attendance !== "declined").map(x => x.score));
+  const activeScores = list.filter(x => x.user.attendance !== "declined").map(x => x.score);
+  const maxScore = Math.max(1, ...activeScores);
+  const avgScore = activeScores.length > 0
+    ? activeScores.reduce((a, b) => a + b, 0) / activeScores.length
+    : 0;
 
-  // Escala Épica de Colores (Videojuego): Rojo (Líder) -> Dorado (Pilar) -> Morado (Impulsor) -> Azul (Activo) -> Gris (Pendiente)
+  // Escala Épica basada en Aporte Integral
   list.forEach(m => {
     const att = m.user.attendance || "pending";
     if (att === "declined") {
@@ -6254,29 +6354,25 @@ function computePosadaFinanceAndTiers() {
       m.tierLabel = "No va";
       return;
     }
-    if (att === "pending" || att === "unanswered") {
-      if (m.communityPaid > 0 || m.itemsCount > 0) {
-        m.tierKey = "booster";
-        m.tierLabel = "Impulsor";
-      } else {
-        m.tierKey = "pending";
-        m.tierLabel = "Pendiente";
-      }
+
+    const hasConcreteContribution = m.itemsCount > 0 || m.isDriver || m.isHost || m.isOrganizer || m.communityPaid > 0;
+    if ((att === "pending" || att === "unanswered") && !hasConcreteContribution) {
+      m.tierKey = "pending";
+      m.tierLabel = "Pendiente";
       return;
     }
 
-    const hasContribution = m.communityPaid > 0 || m.itemsCount > 0 || m.isDriver;
-    if (!hasContribution) {
+    if (!hasConcreteContribution) {
       m.tierKey = "active";
       m.tierLabel = "Activo";
       return;
     }
 
     const ratio = m.score / maxScore;
-    if ((m.score === maxScore && m.score >= 250) || (referenceShare > 0 && m.effectiveSpend >= referenceShare * 1.25)) {
+    if (m.score >= 55 && (ratio >= 0.85 || m.score === maxScore)) {
       m.tierKey = "leader";
       m.tierLabel = "Líder";
-    } else if (ratio >= 0.72 || (referenceShare > 0 && m.effectiveSpend >= referenceShare * 0.9) || m.isDriver) {
+    } else if (m.score >= 35 || m.score >= avgScore || m.isDriver || m.isHost || m.isOrganizer) {
       m.tierKey = "pillar";
       m.tierLabel = "Pilar";
     } else {
@@ -6285,11 +6381,9 @@ function computePosadaFinanceAndTiers() {
     }
   });
 
-  // Orden: Líder -> Pilar -> Impulsor -> Activo -> Pendiente -> No va
   const tierRank = { leader: 0, pillar: 1, booster: 2, active: 3, pending: 4, declined: 5 };
   list.sort((a, b) => (tierRank[a.tierKey] - tierRank[b.tierKey]) || (b.score - a.score));
 
-  // Unificar conteo de asientos de caravana (incluyendo al conductor: seats + 1)
   const totalSeatsWithDrivers = (carsList || []).reduce((acc, c) => acc + Math.max(0, Number(c.seats) || 0) + 1, 0);
   const occupiedSeatsWithDrivers = (carsList || []).reduce((acc, c) => acc + ((c.passengers || []).length) + 1, 0);
 
@@ -6306,6 +6400,7 @@ function computePosadaFinanceAndTiers() {
     fairCommunityShare,
     totalEstimatedConsumables,
     fairEstimatedShare,
+    referenceShare,
     hasRealExpenses,
     totalSeatsWithDrivers,
     occupiedSeatsWithDrivers
@@ -6873,3 +6968,674 @@ function exportVisualSummaryPng() {
   link.click();
   showToast("Imagen PNG HD descargada");
 }
+
+
+// ============================================================================
+// REDISEÑO ZEN 4.0: HORARIOS INTELIGENTES, DECISIONES, DRAG/DROP, DJ SETS,
+// DINÁMICAS DE INSTAGRAM (10 REELS) Y JUEGOS DE MESA CON SUB-VOTACIÓN
+// ============================================================================
+
+const SCHEDULE_BLOCKS = [
+  { key: "stage1",  label: "Sáb. Tarde · Almuerzo & Playa",   range: "14:00 – 18:30", defaultTime: "15:30", accent: "#D97706", theme: "block-amber" },
+  { key: "stage2",  label: "Sáb. Noche · Cena & Dinámicas",   range: "19:00 – 22:30", defaultTime: "20:00", accent: "#008F7A", theme: "block-teal" },
+  { key: "stage2b", label: "Trasnoche · Terror & Fogata",     range: "22:30+",        defaultTime: "23:00", accent: "#4338CA", theme: "block-indigo" },
+  { key: "stage3",  label: "Dom. Mañana · Desayuno & Piscina",range: "09:00 – 14:00", defaultTime: "10:30", accent: "#2563EB", theme: "block-blue" }
+];
+
+const CURATED_INSTAGRAM_REELS = [
+  { id: "ig_1",  title: "Dinámica #1 (Ver video)",  url: "https://www.instagram.com/reel/Dfpn_5Ax56m/?dmpr=MTJ0bXFleDk5bm43dQ==", votes: [] },
+  { id: "ig_2",  title: "Dinámica #2 (Ver video)",  url: "https://www.instagram.com/reel/DfxQ_nuzhuJ/?bqrl=emZ0Y3JwcDBsdHA2", votes: [] },
+  { id: "ig_3",  title: "Dinámica #3 (Ver video)",  url: "https://www.instagram.com/reel/DfzxesIROhr/?gwpx=ODEycDJuZ2txbDly", votes: [] },
+  { id: "ig_4",  title: "Dinámica #4 (Ver video)",  url: "https://www.instagram.com/reel/Df22vK6yZKt/?avpt=cGRucDdkMWZ2NXBq", votes: [] },
+  { id: "ig_5",  title: "Dinámica #5 (Ver video)",  url: "https://www.instagram.com/reel/DfiUBpwPYrU/?bqrl=MjFtN25jZTltdGYy", votes: [] },
+  { id: "ig_6",  title: "Dinámica #6 (Ver video)",  url: "https://www.instagram.com/reel/De9NTioMhWE/?evlk=d2dsYnJlMWJibzVn", votes: [] },
+  { id: "ig_7",  title: "Dinámica #7 (Ver video)",  url: "https://www.instagram.com/reel/DdnMACRhvVg/?gwpx=ZTFqcWJrbjVjOWtz", votes: [] },
+  { id: "ig_8",  title: "Dinámica #8 (Ver video)",  url: "https://www.instagram.com/reel/DexaB5IRpJJ/?gwpx=MXJ3bm52N2Q4a3g3aw==", votes: [] },
+  { id: "ig_9",  title: "Dinámica #9 (Ver video)",  url: "https://www.instagram.com/reel/Dd-XImQBLN7/?lqvp=bDZ6N20wMTdoM2Ry", votes: [] },
+  { id: "ig_10", title: "Dinámica #10 (Ver video)", url: "https://www.instagram.com/reel/DfVNd--vqjJ/?bqrl=YXRqeHRja25qeTVi", votes: [] }
+];
+
+const CURATED_BOARD_GAMES = [
+  { id: "bg_skullking", name: "Skull King", votes: [], ownerName: "", ownerEmail: "" },
+  { id: "bg_themind",   name: "The Mind", votes: [], ownerName: "", ownerEmail: "" },
+  { id: "bg_isaac",     name: "Isaac (Four Souls)", votes: [], ownerName: "", ownerEmail: "" },
+  { id: "bg_codenames", name: "Codenames", votes: [], ownerName: "", ownerEmail: "" },
+  { id: "bg_dnup",      name: "Dnup", votes: [], ownerName: "", ownerEmail: "" },
+  { id: "bg_splendor",  name: "Splendor", votes: [], ownerName: "", ownerEmail: "" }
+];
+
+function inferActivitySchedule(title = "", category = "") {
+  const t = `${title} ${category}`.toLowerCase();
+  if (/dj|set|mezcla|tornamesa/.test(t)) {
+    if (/ma[ñn]ana|piscina|alberca|domingo|desayuno/.test(t)) {
+      return { stage: "stage3", approxTime: "11:00" };
+    }
+    return { stage: "stage1", approxTime: "17:00" };
+  }
+  if (/terror|pel[ií]cula|cine|fogata|malvavisco|trasnoche|madrugada|after/.test(t)) {
+    return { stage: "stage2b", approxTime: "23:00" };
+  }
+  if (/desayuno|caf[eé]|chilaquil|huevo|cochinita|domingo|piscina|alberca|salida|regreso/.test(t)) {
+    return { stage: "stage3", approxTime: "10:00" };
+  }
+  if (/almuerzo|ceviche|aguachile|playa|llegada|tarde|botana|nacho/.test(t)) {
+    return { stage: "stage1", approxTime: "15:30" };
+  }
+  return { stage: "stage2", approxTime: "20:00" };
+}
+
+function ensureCuratedActivities() {
+  if (!Array.isArray(collaborations)) collaborations = [];
+  let changed = false;
+
+  // 1. Normalizar campos de horario/estado/orden en actividades existentes
+  collaborations.forEach((c, idx) => {
+    if (!c.stage || !["stage1", "stage2", "stage2b", "stage3"].includes(c.stage)) {
+      const inf = inferActivitySchedule(c.title, c.category);
+      c.stage = inf.stage;
+      if (!c.approxTime) c.approxTime = inf.approxTime;
+      changed = true;
+    } else if (!c.approxTime) {
+      const inf = inferActivitySchedule(c.title, c.category);
+      c.approxTime = inf.approxTime;
+      // Si es terror/fogata y estaba en stage2, migrar a trasnoche stage2b
+      if (inf.stage === "stage2b" && c.stage === "stage2") c.stage = "stage2b";
+      changed = true;
+    }
+    if (!c.decisionStatus) {
+      c.decisionStatus = "proposed";
+      changed = true;
+    }
+    if (typeof c.sortOrder !== "number") {
+      c.sortOrder = idx * 10;
+      changed = true;
+    }
+  });
+
+  const hasMatch = (regex) => collaborations.some(c => regex.test((c.title || "").toLowerCase()));
+
+  // 2. DJ Set Atardecer (17:00 - Sáb. Tarde)
+  if (!hasMatch(/dj\s*set.*(tarde|atardecer)/)) {
+    collaborations.push({
+      id: 90101,
+      title: "DJ Set Atardecer",
+      category: "Dinámica y Juegos",
+      author: "Titor",
+      authorEmail: "titorvc08@gmail.com",
+      stage: "stage1",
+      approxTime: "17:00",
+      decisionStatus: "confirmed",
+      sortOrder: 5,
+      votes: ["titorvc08@gmail.com"],
+      items: [
+        { id: "dj1_ctrl", name: "Controlador DJ y Laptop", isNonEdible: true, claimers: [{ name: "Titor", email: "titorvc08@gmail.com" }] },
+        { id: "dj1_spk",  name: "Bocina / Equipo de sonido", isNonEdible: true, claimers: [] },
+        { id: "dj1_cab",  name: "Cables RCA / Extensión eléctrica", isNonEdible: true, claimers: [] }
+      ]
+    });
+    changed = true;
+  }
+
+  // 3. DJ Set Piscina (11:00 - Dom. Mañana)
+  if (!hasMatch(/dj\s*set.*(piscina|ma[ñn]ana|alberca)/)) {
+    collaborations.push({
+      id: 90102,
+      title: "DJ Set Piscina (Mañana)",
+      category: "Dinámica y Juegos",
+      author: "Titor",
+      authorEmail: "titorvc08@gmail.com",
+      stage: "stage3",
+      approxTime: "11:00",
+      decisionStatus: "proposed",
+      sortOrder: 8,
+      votes: ["titorvc08@gmail.com"],
+      items: [
+        { id: "dj2_ctrl", name: "Controlador DJ y Laptop", isNonEdible: true, claimers: [{ name: "Titor", email: "titorvc08@gmail.com" }] },
+        { id: "dj2_spk",  name: "Bocina junto a la piscina", isNonEdible: true, claimers: [] }
+      ]
+    });
+    changed = true;
+  }
+
+  // 4. Dinámicas de Instagram (enriquecer si ya existe "jueguitos de insta", o crear nueva)
+  let igCard = collaborations.find(c => /insta|instagram|reels/.test((c.title || "").toLowerCase()));
+  if (!igCard) {
+    igCard = {
+      id: 90103,
+      title: "Dinámicas de Instagram",
+      category: "Dinámica y Juegos",
+      author: "Dinámicas IG",
+      authorEmail: "titorvc08@gmail.com",
+      stage: "stage2",
+      approxTime: "20:30",
+      decisionStatus: "proposed",
+      sortOrder: 15,
+      votes: [],
+      specialType: "instagram_hub",
+      reels: JSON.parse(JSON.stringify(CURATED_INSTAGRAM_REELS)),
+      items: [
+        { id: "ig_mat_1", name: "Vasos / Cartas / Material de retos", isNonEdible: false, claimers: [] },
+        { id: "ig_mat_2", name: "Premios o castigos rápidos", isNonEdible: false, claimers: [] }
+      ]
+    };
+    collaborations.push(igCard);
+    changed = true;
+  } else {
+    if (igCard.specialType !== "instagram_hub") {
+      igCard.specialType = "instagram_hub";
+      changed = true;
+    }
+    if (!Array.isArray(igCard.reels)) {
+      igCard.reels = [];
+      changed = true;
+    }
+    const existingUrls = new Set(igCard.reels.map(r => (r.url || "").split("?")[0]));
+    CURATED_INSTAGRAM_REELS.forEach(cur => {
+      const base = cur.url.split("?")[0];
+      if (!existingUrls.has(base)) {
+        igCard.reels.push(JSON.parse(JSON.stringify(cur)));
+        existingUrls.add(base);
+        changed = true;
+      }
+    });
+  }
+
+  // 5. Juegos de Mesa con sub-votación y solicitudes
+  let bgCard = collaborations.find(c => /juegos?\s*de\s*mesa/.test((c.title || "").toLowerCase()));
+  if (!bgCard) {
+    bgCard = {
+      id: 90104,
+      title: "Juegos de Mesa",
+      category: "Dinámica y Juegos",
+      author: "Titor",
+      authorEmail: "titorvc08@gmail.com",
+      stage: "stage2",
+      approxTime: "19:30",
+      decisionStatus: "proposed",
+      sortOrder: 12,
+      votes: ["titorvc08@gmail.com"],
+      specialType: "boardgames_hub",
+      boardGames: JSON.parse(JSON.stringify(CURATED_BOARD_GAMES)),
+      items: []
+    };
+    collaborations.push(bgCard);
+    changed = true;
+  } else {
+    if (bgCard.specialType !== "boardgames_hub") {
+      bgCard.specialType = "boardgames_hub";
+      changed = true;
+    }
+    if (!Array.isArray(bgCard.boardGames)) {
+      bgCard.boardGames = [];
+      changed = true;
+    }
+    const existingNames = new Set(bgCard.boardGames.map(g => (g.name || "").toLowerCase()));
+    CURATED_BOARD_GAMES.forEach(cur => {
+      if (!existingNames.has(cur.name.toLowerCase())) {
+        bgCard.boardGames.push(JSON.parse(JSON.stringify(cur)));
+        existingNames.add(cur.name.toLowerCase());
+        changed = true;
+      }
+    });
+  }
+
+  return changed;
+}
+
+function ingestInstagramLinksViaPusio(urls, rawText) {
+  ensureCuratedActivities();
+  const igCard = collaborations.find(c => c.specialType === "instagram_hub" || /insta/.test((c.title || "").toLowerCase()));
+  if (!igCard) return;
+  if (!Array.isArray(igCard.reels)) igCard.reels = [];
+
+  const cleanNote = rawText.replace(/https?:\/\/[^\s]+/gi, "").trim();
+  let added = 0;
+  urls.forEach(url => {
+    const base = url.split("?")[0];
+    if (!igCard.reels.some(r => (r.url || "").split("?")[0] === base)) {
+      igCard.reels.push({
+        id: `ig_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        title: cleanNote || `Dinámica #${igCard.reels.length + 1} (Ver video)`,
+        url: url.trim(),
+        votes: currentUser ? [currentUser.email] : []
+      });
+      added += 1;
+    }
+  });
+  expandedPlanIds.add(igCard.id);
+  saveState();
+  renderAll();
+  showToast(added > 0 ? `${added} link(s) agregados a Dinámicas de Instagram` : "Esos links ya estaban en Dinámicas de Instagram");
+}
+
+// --- Estados de decisión, horario y orden libre ---
+function setCollabDecisionStatus(collabId, status) {
+  if (!requireAuth()) return;
+  const c = (collaborations || []).find(x => String(x.id) === String(collabId));
+  if (!c) return;
+  c.decisionStatus = ["proposed", "confirmed", "cancelled"].includes(status) ? status : "proposed";
+  saveState();
+  renderAll();
+  const labels = { confirmed: "Confirmada en el plan", proposed: "Devuelta a propuestas", cancelled: "Movida a descartadas" };
+  showToast(`${c.title}: ${labels[c.decisionStatus]}`);
+}
+
+function setCollabSchedule(collabId, newStage, newTime) {
+  if (!requireAuth()) return;
+  const c = (collaborations || []).find(x => String(x.id) === String(collabId));
+  if (!c) return;
+  if (newStage && ["stage1", "stage2", "stage2b", "stage3"].includes(newStage)) {
+    c.stage = newStage;
+    if (!newTime) {
+      const blk = SCHEDULE_BLOCKS.find(b => b.key === newStage);
+      if (blk) c.approxTime = blk.defaultTime;
+    }
+  }
+  if (typeof newTime === "string" && newTime.trim()) {
+    c.approxTime = newTime.trim();
+  }
+  saveState();
+  renderAll();
+}
+
+function moveCollabOrder(collabId, direction) {
+  if (!requireAuth()) return;
+  const target = (collaborations || []).find(x => String(x.id) === String(collabId));
+  if (!target) return;
+  const siblings = collaborations
+    .filter(c => c.stage === target.stage && c.decisionStatus !== "cancelled")
+    .sort((a, b) => (a.sortOrder ?? 999) - (b.sortOrder ?? 999));
+  const idx = siblings.findIndex(c => String(c.id) === String(collabId));
+  const swapIdx = idx + (direction < 0 ? -1 : 1);
+  if (idx < 0 || swapIdx < 0 || swapIdx >= siblings.length) return;
+
+  siblings.forEach((s, i) => { s.sortOrder = i * 10; });
+  const tmp = siblings[idx].sortOrder;
+  siblings[idx].sortOrder = siblings[swapIdx].sortOrder;
+  siblings[swapIdx].sortOrder = tmp;
+
+  saveState();
+  renderAll();
+}
+
+let draggedPlanCardId = null;
+
+function handlePlanCardDragStart(e, collabId) {
+  draggedPlanCardId = collabId;
+  if (e.dataTransfer) {
+    e.dataTransfer.effectAllowed = "move";
+    e.dataTransfer.setData("text/plain", String(collabId));
+  }
+  if (e.currentTarget) e.currentTarget.classList.add("is-dragging");
+}
+
+function handlePlanCardDragEnd(e) {
+  if (e.currentTarget) e.currentTarget.classList.remove("is-dragging");
+  document.querySelectorAll(".schedule-block-drop.is-drop-over").forEach(el => el.classList.remove("is-drop-over"));
+  draggedPlanCardId = null;
+}
+
+function handleScheduleBlockDragOver(e) {
+  e.preventDefault();
+  if (e.dataTransfer) e.dataTransfer.dropEffect = "move";
+  if (e.currentTarget) e.currentTarget.classList.add("is-drop-over");
+}
+
+function handleScheduleBlockDragLeave(e) {
+  if (e.currentTarget && !e.currentTarget.contains(e.relatedTarget)) {
+    e.currentTarget.classList.remove("is-drop-over");
+  }
+}
+
+function handleScheduleBlockDrop(e, targetStage) {
+  e.preventDefault();
+  if (e.currentTarget) e.currentTarget.classList.remove("is-drop-over");
+  const rawId = draggedPlanCardId || (e.dataTransfer ? e.dataTransfer.getData("text/plain") : null);
+  if (!rawId) return;
+  if (!requireAuth()) return;
+
+  const c = (collaborations || []).find(x => String(x.id) === String(rawId));
+  if (!c) return;
+  if (targetStage === "cancelled") {
+    c.decisionStatus = "cancelled";
+  } else {
+    c.decisionStatus = c.decisionStatus === "cancelled" ? "proposed" : c.decisionStatus;
+    c.stage = targetStage;
+    const blk = SCHEDULE_BLOCKS.find(b => b.key === targetStage);
+    if (blk && !c.approxTime) c.approxTime = blk.defaultTime;
+    const maxOrder = Math.max(0, ...collaborations.filter(x => x.stage === targetStage).map(x => Number(x.sortOrder) || 0));
+    c.sortOrder = maxOrder + 10;
+  }
+  saveState();
+  renderAll();
+  showToast(`"${c.title}" reacomodada`);
+}
+
+// --- Sub-votaciones y solicitudes: Juegos de Mesa & Reels de Instagram ---
+function toggleVoteBoardGame(collabId, gameId) {
+  if (!requireAuth()) return;
+  const c = (collaborations || []).find(x => String(x.id) === String(collabId));
+  if (!c || !Array.isArray(c.boardGames)) return;
+  const g = c.boardGames.find(x => String(x.id) === String(gameId));
+  if (!g) return;
+  if (!Array.isArray(g.votes)) g.votes = [];
+  const em = currentUser.email.toLowerCase();
+  const idx = g.votes.findIndex(v => (v || "").toLowerCase() === em);
+  if (idx >= 0) g.votes.splice(idx, 1);
+  else g.votes.push(currentUser.email);
+  saveState();
+  renderAll();
+}
+
+function toggleClaimBoardGame(collabId, gameId) {
+  if (!requireAuth()) return;
+  const c = (collaborations || []).find(x => String(x.id) === String(collabId));
+  if (!c || !Array.isArray(c.boardGames)) return;
+  const g = c.boardGames.find(x => String(x.id) === String(gameId));
+  if (!g) return;
+  const em = currentUser.email.toLowerCase();
+  if ((g.ownerEmail || "").toLowerCase() === em) {
+    g.ownerEmail = "";
+    g.ownerName = "";
+  } else {
+    g.ownerEmail = currentUser.email;
+    g.ownerName = currentUser.name;
+  }
+  saveState();
+  renderAll();
+}
+
+function addBoardGameOption(e, collabId) {
+  if (e && e.preventDefault) e.preventDefault();
+  if (!requireAuth()) return;
+  const input = document.getElementById(`newBoardGameInput_${collabId}`);
+  const name = input ? input.value.trim() : "";
+  if (!name) return;
+  const c = (collaborations || []).find(x => String(x.id) === String(collabId));
+  if (!c) return;
+  if (!Array.isArray(c.boardGames)) c.boardGames = [];
+  if (c.boardGames.some(g => g.name.toLowerCase() === name.toLowerCase())) {
+    showToast("Ese juego de mesa ya está en la lista");
+    return;
+  }
+  c.boardGames.push({
+    id: `bg_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
+    name,
+    votes: [currentUser.email],
+    ownerName: "",
+    ownerEmail: ""
+  });
+  if (input) input.value = "";
+  saveState();
+  renderAll();
+  showToast(`"${name}" agregado a Juegos de Mesa`);
+}
+
+function toggleVoteInstagramReel(collabId, reelId) {
+  if (!requireAuth()) return;
+  const c = (collaborations || []).find(x => String(x.id) === String(collabId));
+  if (!c || !Array.isArray(c.reels)) return;
+  const r = c.reels.find(x => String(x.id) === String(reelId));
+  if (!r) return;
+  if (!Array.isArray(r.votes)) r.votes = [];
+  const em = currentUser.email.toLowerCase();
+  const idx = r.votes.findIndex(v => (v || "").toLowerCase() === em);
+  if (idx >= 0) r.votes.splice(idx, 1);
+  else r.votes.push(currentUser.email);
+  saveState();
+  renderAll();
+}
+
+function renameInstagramReel(collabId, reelId) {
+  if (!requireAuth()) return;
+  const c = (collaborations || []).find(x => String(x.id) === String(collabId));
+  if (!c || !Array.isArray(c.reels)) return;
+  const r = c.reels.find(x => String(x.id) === String(reelId));
+  if (!r) return;
+  const next = window.prompt("Nombre corto de esta dinámica (ej. Reto de vasos, Telepatía):", r.title || "");
+  if (next && next.trim()) {
+    r.title = next.trim();
+    saveState();
+    renderAll();
+  }
+}
+
+function addInstagramReelOption(e, collabId) {
+  if (e && e.preventDefault) e.preventDefault();
+  if (!requireAuth()) return;
+  const titleEl = document.getElementById(`newReelTitle_${collabId}`);
+  const urlEl = document.getElementById(`newReelUrl_${collabId}`);
+  const url = urlEl ? urlEl.value.trim() : "";
+  const title = (titleEl && titleEl.value.trim()) || "";
+  if (!url) return;
+  const c = (collaborations || []).find(x => String(x.id) === String(collabId));
+  if (!c) return;
+  if (!Array.isArray(c.reels)) c.reels = [];
+  c.reels.push({
+    id: `ig_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
+    title: title || `Dinámica #${c.reels.length + 1} (Ver video)`,
+    url,
+    votes: [currentUser.email]
+  });
+  if (titleEl) titleEl.value = "";
+  if (urlEl) urlEl.value = "";
+  saveState();
+  renderAll();
+  showToast("Reel agregado para votación");
+}
+
+// --- Conmutador de 4 Pestañas Ultra-Minimalistas ---
+let activeMainTab = "tab-plan";
+
+function setActiveMainTab(tabId) {
+  activeMainTab = tabId || "tab-plan";
+  document.querySelectorAll("[data-main-tab-btn]").forEach(btn => {
+    btn.classList.toggle("active", btn.getAttribute("data-main-tab-btn") === activeMainTab);
+  });
+  document.querySelectorAll("[data-main-tab-pane]").forEach(pane => {
+    pane.classList.toggle("hidden", pane.getAttribute("data-main-tab-pane") !== activeMainTab);
+  });
+  if (activeMainTab === "tab-summary" && typeof renderVisualSummarySection === "function") {
+    renderVisualSummarySection();
+  }
+  window.scrollTo({ top: 0, behavior: "smooth" });
+}
+
+// --- Renderizado Unificado del Tablero Cronológico (reemplaza 2 columnas + cronograma duplicado) ---
+function renderChronologicalBoard() {
+  const boardRoot = document.getElementById("chronologicalBoardRoot");
+  const cancelledContainer = document.getElementById("cancelledPlansContainer");
+  const cancelledCountEl = document.getElementById("cancelledPlansCount");
+  if (!boardRoot) return false;
+
+  const activePlans = (collaborations || []).filter(c => c.decisionStatus !== "cancelled");
+  const cancelledPlans = (collaborations || []).filter(c => c.decisionStatus === "cancelled");
+
+  const filterByCat = (c) => {
+    if (agendaBoardView === "all") return true;
+    const isFood = (c.category || "").toLowerCase().includes("comida") || (c.category || "").toLowerCase().includes("bebida");
+    return agendaBoardView === "food" ? isFood : !isFood;
+  };
+
+  boardRoot.innerHTML = "";
+
+  SCHEDULE_BLOCKS.forEach(block => {
+    const blockPlans = activePlans
+      .filter(c => (c.stage || "stage2") === block.key && filterByCat(c))
+      .sort((a, b) => {
+        if ((a.decisionStatus === "confirmed") !== (b.decisionStatus === "confirmed")) {
+          return a.decisionStatus === "confirmed" ? -1 : 1;
+        }
+        const oa = typeof a.sortOrder === "number" ? a.sortOrder : 999;
+        const ob = typeof b.sortOrder === "number" ? b.sortOrder : 999;
+        if (oa !== ob) return oa - ob;
+        return ((b.votes || []).length - (a.votes || []).length);
+      });
+
+    const section = document.createElement("div");
+    section.className = `schedule-block-drop ${block.theme}`;
+    section.setAttribute("data-schedule-block", block.key);
+    section.ondragover = handleScheduleBlockDragOver;
+    section.ondragleave = handleScheduleBlockDragLeave;
+    section.ondrop = (e) => handleScheduleBlockDrop(e, block.key);
+
+    section.innerHTML = `
+      <div class="schedule-block-head">
+        <div class="schedule-block-title-wrap">
+          <span class="schedule-block-dot" style="background:${block.accent};"></span>
+          <h3 class="schedule-block-title">${block.label}</h3>
+          <span class="schedule-block-range">${block.range}</span>
+        </div>
+        <span class="schedule-block-count">${blockPlans.length}</span>
+      </div>
+      <div class="schedule-block-cards" id="scheduleCards_${block.key}"></div>
+    `;
+
+    const cardsWrap = section.querySelector(`#scheduleCards_${block.key}`);
+    if (blockPlans.length === 0) {
+      cardsWrap.innerHTML = `<div class="schedule-empty-drop">Arrastra una tarjeta aquí o propón una con Pus.io</div>`;
+    } else {
+      blockPlans.forEach(plan => {
+        cardsWrap.appendChild(createChronologicalPlanCard(plan, block));
+      });
+    }
+
+    boardRoot.appendChild(section);
+  });
+
+  if (cancelledCountEl) cancelledCountEl.textContent = String(cancelledPlans.length);
+  if (cancelledContainer) {
+    if (cancelledPlans.length === 0) {
+      cancelledContainer.innerHTML = `<div style="font-size:0.78rem; color:var(--ink-muted); padding:8px 0;">Ninguna actividad descartada todavía.</div>`;
+    } else {
+      cancelledContainer.innerHTML = cancelledPlans.map(c => `
+        <div class="cancelled-plan-row">
+          <div>
+            <strong>${c.title}</strong>
+            <span class="expense-rank-sub" style="margin-left:8px;">${c.category}</span>
+          </div>
+          <button type="button" class="btn btn-secondary btn-sm" onclick="setCollabDecisionStatus(${c.id}, 'proposed')">Reactivar</button>
+        </div>
+      `).join("");
+    }
+  }
+  return true;
+}
+
+function createChronologicalPlanCard(collab, block) {
+  const card = createPlanCardElement(collab, block.theme);
+  card.setAttribute("draggable", "true");
+  card.ondragstart = (e) => handlePlanCardDragStart(e, collab.id);
+  card.ondragend = handlePlanCardDragEnd;
+  if (collab.decisionStatus === "confirmed") card.classList.add("is-decision-confirmed");
+
+  // Barra ultra-compacta de control: Drag, Hora, Bloque, Decisión (Propuesta/Elegida/Descartar), ↑/↓
+  const ctrlBar = document.createElement("div");
+  ctrlBar.className = "plan-zen-controls";
+  ctrlBar.onclick = (e) => e.stopPropagation();
+
+  const isConfirmed = collab.decisionStatus === "confirmed";
+  ctrlBar.innerHTML = `
+    <span class="plan-drag-handle" title="Arrastra para mover a otro horario">&#8942;&#8942;</span>
+    <span class="plan-time-badge" style="color:${block.accent};">${collab.approxTime || block.defaultTime}</span>
+    <select class="plan-stage-mini-select" aria-label="Cambiar bloque horario" onchange="setCollabSchedule(${collab.id}, this.value)">
+      ${SCHEDULE_BLOCKS.map(b => `<option value="${b.key}" ${b.key === collab.stage ? "selected" : ""}>${b.label.split("·")[0].trim()}</option>`).join("")}
+    </select>
+    <div class="plan-zen-right-btns">
+      <button type="button" class="plan-mini-btn ${isConfirmed ? "is-confirmed-btn" : ""}" onclick="setCollabDecisionStatus(${collab.id}, '${isConfirmed ? "proposed" : "confirmed"}')" title="${isConfirmed ? "Quitar confirmación" : "Confirmar como actividad elegida"}">
+        ${isConfirmed ? "✓ Elegida" : "Elegir"}
+      </button>
+      <button type="button" class="plan-mini-btn is-cancel-btn" onclick="setCollabDecisionStatus(${collab.id}, 'cancelled')" title="Descartar / cancelar esta opción">Descartar</button>
+      <button type="button" class="plan-mini-btn" onclick="moveCollabOrder(${collab.id}, -1)" title="Subir">&#8593;</button>
+      <button type="button" class="plan-mini-btn" onclick="moveCollabOrder(${collab.id}, 1)" title="Bajar">&#8595;</button>
+    </div>
+  `;
+  card.insertBefore(ctrlBar, card.firstChild);
+
+  // Si es Hub de Juegos de Mesa: inyectar sub-votación + solicitudes dentro del cuerpo desplegable
+  const bodyEl = card.querySelector(".plan-body-collapsible");
+  if (bodyEl && collab.specialType === "boardgames_hub") {
+    const games = [...(collab.boardGames || [])].sort((a, b) => (b.votes || []).length - (a.votes || []).length);
+    const hub = document.createElement("div");
+    hub.className = "special-subhub-box";
+    hub.innerHTML = `
+      <div class="special-subhub-head">
+        <strong>Vota o pide qué juegos llevar</strong>
+        <span class="badge-non-edible">Equipo &bull; $0</span>
+      </div>
+      <div class="special-subhub-list">
+        ${games.map(g => {
+          const vCount = (g.votes || []).length;
+          const voted = Boolean(currentUser && (g.votes || []).some(v => (v || "").toLowerCase() === currentUser.email.toLowerCase()));
+          const isMineOwner = Boolean(currentUser && (g.ownerEmail || "").toLowerCase() === currentUser.email.toLowerCase());
+          return `
+            <div class="subhub-row">
+              <div class="subhub-row-left">
+                <button type="button" class="btn-vote-collab ${voted ? "is-voted" : ""}" onclick="toggleVoteBoardGame(${collab.id}, '${g.id}')">&#9650; ${vCount}</button>
+                <span class="subhub-row-title">${g.name}</span>
+              </div>
+              <button type="button" class="plan-mini-btn ${g.ownerName ? "is-confirmed-btn" : ""}" onclick="toggleClaimBoardGame(${collab.id}, '${g.id}')">
+                ${g.ownerName ? (isMineOwner ? `${g.ownerName} (Tú)` : g.ownerName) : "Yo lo llevo"}
+              </button>
+            </div>
+          `;
+        }).join("")}
+      </div>
+      <form class="add-subitem-row" onsubmit="addBoardGameOption(event, ${collab.id})">
+        <input type="text" id="newBoardGameInput_${collab.id}" class="add-subitem-input" placeholder="+ Proponer o pedir otro juego de mesa (ej. Catan, Dixit)..." required>
+        <button type="submit" class="btn btn-sm">Agregar</button>
+      </form>
+    `;
+    bodyEl.insertBefore(hub, bodyEl.firstChild);
+  }
+
+  // Si es Hub de Dinámicas de Instagram: inyectar los 10 reels votables + agregar más links
+  if (bodyEl && collab.specialType === "instagram_hub") {
+    const reels = [...(collab.reels || [])].sort((a, b) => (b.votes || []).length - (a.votes || []).length);
+    const hub = document.createElement("div");
+    hub.className = "special-subhub-box";
+    hub.innerHTML = `
+      <div class="special-subhub-head">
+        <strong>Reels propuestos (${reels.length}) &bull; Mira y vota</strong>
+      </div>
+      <div class="special-subhub-list">
+        ${reels.map(r => {
+          const vCount = (r.votes || []).length;
+          const voted = Boolean(currentUser && (r.votes || []).some(v => (v || "").toLowerCase() === currentUser.email.toLowerCase()));
+          return `
+            <div class="subhub-row">
+              <div class="subhub-row-left">
+                <button type="button" class="btn-vote-collab ${voted ? "is-voted" : ""}" onclick="toggleVoteInstagramReel(${collab.id}, '${r.id}')">&#9650; ${vCount}</button>
+                <span class="subhub-row-title">${r.title}</span>
+              </div>
+              <div style="display:flex; gap:6px; align-items:center;">
+                <a href="${r.url}" target="_blank" rel="noopener noreferrer" class="plan-mini-btn" style="text-decoration:none;">Ver Reel &#8599;</a>
+                <button type="button" class="plan-mini-btn" onclick="renameInstagramReel(${collab.id}, '${r.id}')" title="Poner nombre corto a este reto">Nombrar</button>
+              </div>
+            </div>
+          `;
+        }).join("")}
+      </div>
+      <form class="add-subitem-row" style="flex-wrap:wrap;" onsubmit="addInstagramReelOption(event, ${collab.id})">
+        <input type="url" id="newReelUrl_${collab.id}" class="add-subitem-input" placeholder="Pegar link de Instagram Reel..." required>
+        <input type="text" id="newReelTitle_${collab.id}" class="add-subitem-input" placeholder="Nombre corto (opcional)" style="max-width:170px;">
+        <button type="submit" class="btn btn-sm">+ Link</button>
+      </form>
+    `;
+    bodyEl.insertBefore(hub, bodyEl.firstChild);
+  }
+
+  return card;
+}
+
+// Exponer helpers globales
+window.setCollabDecisionStatus = setCollabDecisionStatus;
+window.setCollabSchedule = setCollabSchedule;
+window.moveCollabOrder = moveCollabOrder;
+window.toggleVoteBoardGame = toggleVoteBoardGame;
+window.toggleClaimBoardGame = toggleClaimBoardGame;
+window.addBoardGameOption = addBoardGameOption;
+window.toggleVoteInstagramReel = toggleVoteInstagramReel;
+window.renameInstagramReel = renameInstagramReel;
+window.addInstagramReelOption = addInstagramReelOption;
+window.setActiveMainTab = setActiveMainTab;

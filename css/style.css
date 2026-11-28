@@ -9588,3 +9588,406 @@ body {
     bottom: 12px;
   }
 }
+
+
+/* ==========================================================================
+   REDISEÑO ZEN 4.0: CUENTA REGRESIVA COMPACTA, 4 PESTAÑAS, HORARIOS POR COLOR,
+   INSIGNIAS SIMBÓLICAS Y SUB-HUBS (JUEGOS DE MESA & REELS DE INSTAGRAM)
+   ========================================================================== */
+
+.hero-zen {
+  padding: 16px 0 12px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  text-align: center;
+}
+
+.hero-zen-top {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+
+.hero-headline-zen {
+  font-size: clamp(1.8rem, 3.2vw, 2.45rem);
+  margin: 0;
+  line-height: 1.05;
+}
+
+.countdown-compact {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  margin: 0;
+}
+
+.countdown-compact .cd-card {
+  min-width: 58px;
+  padding: 6px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--bg-card);
+  box-shadow: none;
+}
+
+.countdown-compact .cd-number {
+  font-family: var(--font-mono);
+  font-size: 1.15rem;
+  font-weight: 700;
+  line-height: 1.1;
+}
+
+.countdown-compact .cd-unit {
+  font-size: 0.62rem;
+  letter-spacing: 0.05em;
+  margin-top: 2px;
+}
+
+.zen-tabs-bar {
+  margin-bottom: 14px;
+}
+
+.zen-tab-pane.hidden {
+  display: none !important;
+}
+
+/* --- TABLERO CRONOLÓGICO POR 4 BLOQUES HORARIOS --- */
+.chronological-board-root {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.schedule-block-drop {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-page);
+  padding: 14px;
+  transition: border-color 0.16s ease, background 0.16s ease;
+}
+
+.schedule-block-drop.is-drop-over {
+  border-color: var(--teal-accent);
+  border-style: dashed;
+  background: var(--teal-tint);
+}
+
+.schedule-block-drop.block-amber  { border-left: 4px solid #D97706; }
+.schedule-block-drop.block-teal   { border-left: 4px solid #008F7A; }
+.schedule-block-drop.block-indigo { border-left: 4px solid #4338CA; }
+.schedule-block-drop.block-blue   { border-left: 4px solid #2563EB; }
+
+.schedule-block-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.schedule-block-title-wrap {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.schedule-block-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.schedule-block-title {
+  font-family: var(--font-sans);
+  font-size: 0.95rem;
+  font-weight: 700;
+  color: var(--ink);
+  margin: 0;
+}
+
+.schedule-block-range {
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  color: var(--ink-muted);
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+}
+
+.schedule-block-count {
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: var(--ink-secondary);
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  padding: 2px 9px;
+  border-radius: var(--radius-pill);
+}
+
+.schedule-block-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr));
+  gap: 12px;
+}
+
+.schedule-empty-drop {
+  grid-column: 1 / -1;
+  text-align: center;
+  font-size: 0.78rem;
+  color: var(--ink-muted);
+  padding: 14px 10px;
+  border: 1px dashed var(--border-hover);
+  border-radius: var(--radius-sm);
+  background: var(--bg-card);
+}
+
+/* --- BARRA DE CONTROL ULTRA-LIMPIA EN CADA TARJETA --- */
+.plan-item-card.is-decision-confirmed {
+  border-color: rgba(0, 143, 122, 0.5) !important;
+  box-shadow: 0 4px 16px rgba(0, 143, 122, 0.08);
+}
+
+.plan-item-card.is-dragging {
+  opacity: 0.45;
+  transform: scale(0.98);
+}
+
+.plan-zen-controls {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-subtle);
+  border-radius: calc(var(--radius-md) - 2px) calc(var(--radius-md) - 2px) 0 0;
+}
+
+.plan-drag-handle {
+  cursor: grab;
+  color: var(--ink-muted);
+  font-weight: 700;
+  letter-spacing: -1px;
+  user-select: none;
+  padding: 0 4px;
+}
+
+.plan-drag-handle:active {
+  cursor: grabbing;
+}
+
+.plan-time-badge {
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  font-weight: 700;
+}
+
+.plan-stage-mini-select {
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  color: var(--ink-secondary);
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  padding: 2px 7px;
+  cursor: pointer;
+}
+
+.plan-zen-right-btns {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+}
+
+.plan-mini-btn {
+  font-family: var(--font-mono);
+  font-size: 0.66rem;
+  font-weight: 600;
+  padding: 3px 8px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border-hover);
+  background: var(--bg-card);
+  color: var(--ink-secondary);
+  cursor: pointer;
+  transition: all 0.14s ease;
+}
+
+.plan-mini-btn:hover {
+  border-color: var(--ink);
+  color: var(--ink);
+}
+
+.plan-mini-btn.is-confirmed-btn {
+  background: var(--teal-accent);
+  border-color: var(--teal-accent);
+  color: #FFFFFF;
+}
+
+.plan-mini-btn.is-cancel-btn:hover {
+  border-color: var(--berry);
+  color: var(--berry);
+  background: var(--tier-leader-tint);
+}
+
+/* --- CAJÓN COLAPSABLE DE DESCARTADAS / CANCELADAS --- */
+.cancelled-drawer {
+  margin-top: 16px;
+  padding: 0;
+  border-left: 1px solid var(--border) !important;
+  background: var(--bg-subtle);
+}
+
+.cancelled-drawer-summary {
+  list-style: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 11px 16px;
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--ink-secondary);
+  cursor: pointer;
+  user-select: none;
+}
+
+.cancelled-drawer-summary::-webkit-details-marker {
+  display: none;
+}
+
+.cancelled-drawer-body {
+  padding: 0 16px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.cancelled-plan-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-card);
+  border: 1px dashed var(--border-hover);
+  font-size: 0.84rem;
+  color: var(--ink-secondary);
+}
+
+/* --- SUB-HUBS INTERNOS (JUEGOS DE MESA & REELS DE INSTAGRAM) --- */
+.special-subhub-box {
+  background: var(--bg-subtle);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 12px;
+  margin-bottom: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.special-subhub-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 0.8rem;
+  color: var(--ink);
+}
+
+.special-subhub-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 260px;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+
+.subhub-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+}
+
+.subhub-row-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.subhub-row-title {
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* --- INSIGNIAS SIMBÓLICAS DE ROL (CASA / ORGANIZADOR / VIP) --- */
+.epic-role-badges-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.epic-role-badge {
+  font-family: var(--font-mono);
+  font-size: 0.62rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  padding: 2px 7px;
+  border-radius: var(--radius-pill);
+  border: 1px solid transparent;
+}
+
+.epic-role-badge.role-organizador {
+  background: var(--tier-booster-tint);
+  color: var(--tier-booster);
+  border-color: rgba(124, 58, 237, 0.28);
+}
+
+.epic-role-badge.role-casa {
+  background: var(--teal-tint);
+  color: var(--teal-accent);
+  border-color: rgba(0, 143, 122, 0.28);
+}
+
+.epic-role-badge.role-vip {
+  background: var(--tier-pillar-tint);
+  color: var(--tier-pillar);
+  border-color: rgba(217, 119, 6, 0.30);
+}
+
+@media (max-width: 640px) {
+  .schedule-block-cards {
+    grid-template-columns: 1fr;
+  }
+
+  .countdown-compact .cd-card {
+    min-width: 50px;
+    padding: 5px 7px;
+  }
+
+  .countdown-compact .cd-number {
+    font-size: 1rem;
+  }
+}
