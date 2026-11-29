@@ -2111,22 +2111,21 @@ function renderSummaryPanel() {
     });
   }
 
-  // 1. Gente & Progreso Unificado (Escala Épica tipo videojuegos)
+  // 1. Gente & Progreso Unificado (Zona de Equilibrio + Distintivos por Naturaleza del Aporte)
   const fin = computePosadaFinanceAndTiers();
   const tierColorMap = {
-    leader: "#DC2626",
-    pillar: "#D97706",
-    booster: "#7C3AED",
-    active: "#2563EB",
-    pending: "#94A3B8",
-    declined: "#94A3B8"
+    balanced: "#059669",
+    progress: "#0284C7",
+    confirmed_open: "#52525B",
+    pending: "#A1A1AA",
+    declined: "#A1A1AA"
   };
 
   const pctEl = document.getElementById("equityGlobalPct");
   const metaEl = document.getElementById("equityGlobalMeta");
   const fillEl = document.getElementById("equityGlobalFill");
   if (pctEl) pctEl.textContent = `${fin.progressPct}%`;
-  if (metaEl) metaEl.textContent = `${fin.filledSlots}/${fin.totalSlots} cubiertos`;
+  if (metaEl) metaEl.textContent = `${fin.filledSlots}/${fin.totalSlots} listos · Meta justa: ${fin.fairItemsTarget} c/u`;
   if (fillEl) fillEl.style.width = `${fin.progressPct}%`;
 
   const kpiStrip = document.getElementById("equityKpiStrip");
@@ -2160,7 +2159,7 @@ function renderSummaryPanel() {
       memberByEmail[(m.user.email || "").toLowerCase()] = m;
     });
 
-    const tierOrder = { leader: 0, pillar: 1, booster: 2, active: 3, pending: 4, declined: 5 };
+    const tierOrder = { balanced: 0, progress: 1, confirmed_open: 2, pending: 3, declined: 4 };
     const filteredAttendees = (attendeesList || []).filter(person => {
       if (attendeeFilter === "confirmed") return person.attendance === "confirmed";
       if (attendeeFilter === "pending") return person.attendance !== "confirmed" && person.attendance !== "declined";
@@ -2168,54 +2167,77 @@ function renderSummaryPanel() {
     }).sort((a, b) => {
       const ma = memberByEmail[(a.email || "").toLowerCase()];
       const mb = memberByEmail[(b.email || "").toLowerCase()];
-      const oa = ma ? (tierOrder[ma.tierKey] ?? 4) : 4;
-      const ob = mb ? (tierOrder[mb.tierKey] ?? 4) : 4;
+      if (Boolean(ma && ma.isOrganizer) !== Boolean(mb && mb.isOrganizer)) {
+        return (ma && ma.isOrganizer) ? -1 : 1;
+      }
+      const oa = ma ? (tierOrder[ma.tierKey] ?? 3) : 3;
+      const ob = mb ? (tierOrder[mb.tierKey] ?? 3) : 3;
       if (oa !== ob) return oa - ob;
-      return ((mb && mb.score) || 0) - ((ma && ma.score) || 0);
+      return (a.name || "").localeCompare(b.name || "");
     });
 
     if (filteredAttendees.length === 0) {
       avatarsGrid.innerHTML = `<div style="grid-column:1/-1; text-align:center; padding:18px 10px; font-size:0.78rem; color:var(--ink-secondary); border:1px dashed var(--border-hover); border-radius:12px;">Nadie en este filtro todavía. <button type="button" class="btn btn-secondary btn-sm" style="margin-left:6px; padding:3px 10px; font-size:0.72rem;" onclick="setAttendeeFilter('all')">Ver todos</button></div>`;
     }
 
-    const maxScore = Math.max(1, ...(fin.members || []).filter(x => x.tierKey !== "declined").map(x => x.score || 0));
+    const fairTarget = Math.max(1, fin.fairItemsTarget || 1);
 
     filteredAttendees.forEach(person => {
       const em = (person.email || "").toLowerCase();
-      const m = memberByEmail[em] || { tierKey: "pending", tierLabel: "Pendiente", itemsCount: 0, effectiveSpend: 0, score: 0, isDriver: false, isOrganizer: false };
+      const m = memberByEmail[em] || {
+        tierKey: "pending",
+        tierLabel: "Por confirmar",
+        itemsCount: 0,
+        balancePct: 0,
+        effectiveUnits: 0,
+        specialtyBadges: [],
+        isDriver: false,
+        isOrganizer: false,
+        isBalanced: false
+      };
       const isMe = currentUser && currentUser.email.toLowerCase() === em;
       const isOrg = Boolean(m.isOrganizer);
-      const tierColor = isOrg ? "#0284C7" : (tierColorMap[m.tierKey] || "#94A3B8");
-      const barPct = m.tierKey === "declined" ? 0 : Math.min(100, Math.round(((m.score || 0) / maxScore) * 100));
-      const barBg = isOrg ? "linear-gradient(90deg, #38BDF8 0%, #0284C7 100%)" : tierColor;
+      const isBalanced = Boolean(m.isBalanced);
+      const tierColor = isOrg ? "#0284C7" : (tierColorMap[m.tierKey] || "#A1A1AA");
+      const barPct = m.tierKey === "declined" ? 0 : Math.min(100, m.balancePct || 0);
+      const barBg = isOrg
+        ? "linear-gradient(90deg, #38BDF8 0%, #0284C7 100%)"
+        : (isBalanced ? "linear-gradient(90deg, #34D399 0%, #059669 100%)" : tierColor);
 
       const btn = document.createElement("button");
       btn.type = "button";
-      btn.className = `epic-member-card is-${m.tierKey} ${isOrg ? "is-organizer" : ""} ${isMe ? "is-me" : ""}`;
-      btn.title = `${person.name} • ${isOrg ? "Organizador · " : ""}${m.tierLabel}. Clic para ver detalle o personalizar.`;
+      btn.className = `epic-member-card is-${m.tierKey} ${isBalanced ? "is-balanced-glow" : ""} ${isOrg ? "is-organizer" : ""} ${isMe ? "is-me" : ""}`;
+      btn.title = `${person.name} • ${m.tierLabel}. Clic para ver detalle o personalizar.`;
       btn.onclick = () => openMemberSummaryModal(person.email || person.id);
 
       const svgIcon = renderRobotSVG(person.robot, null, null, true);
-      const roleBadgesHtml = (Array.isArray(m.roleBadges) && m.roleBadges.length > 0)
-        ? m.roleBadges.map(b => `<span class="epic-role-badge role-${b.toLowerCase()}">${b === "Organizador" ? "&#10022; Organizador" : b}</span>`).join("")
+      const badges = Array.isArray(m.specialtyBadges) ? m.specialtyBadges : [];
+      const specialtyHtml = badges.length > 0
+        ? `<div class="epic-role-badges-row">${badges.map(b => `<span class="specialty-badge is-sp-${b.key}">${b.label}</span>`).join("")}</div>`
         : "";
-      const scoreText = m.tierKey === "declined" ? "—" : `${m.score || 0} pts`;
+
+      const progressText = m.tierKey === "declined"
+        ? "—"
+        : (isBalanced
+            ? (m.itemsCount > fairTarget ? "Parte cubierta" : "Equilibrio ✓")
+            : `${m.effectiveUnits}/${fairTarget} meta`);
+
       const tierTagHtml = isOrg
         ? `<span class="epic-card-tier-tag is-organizer-tag"><i class="tier-dot is-organizer-dot"></i>&#10022; ${m.tierLabel}</span>`
         : `<span class="epic-card-tier-tag" style="color:${tierColor};"><i class="tier-dot" style="background:${tierColor};"></i>${m.tierLabel}</span>`;
 
       btn.innerHTML = `
         <div class="epic-card-top">
-          <div class="epic-avatar-wrap ${isOrg ? "is-organizer-avatar" : ""}">${svgIcon}</div>
+          <div class="epic-avatar-wrap ${isOrg ? "is-organizer-avatar" : (isBalanced ? "is-balanced-avatar" : "")}">${svgIcon}</div>
           <div class="epic-card-id">
             <span class="epic-card-name">${person.name}${isMe ? " (Tú)" : ""}</span>
             ${tierTagHtml}
           </div>
         </div>
-        ${roleBadgesHtml ? `<div class="epic-role-badges-row">${roleBadgesHtml}</div>` : ""}
+        ${specialtyHtml}
         <div class="epic-card-metrics">
           <span>${m.itemsCount} aporte${m.itemsCount === 1 ? "" : "s"}</span>
-          <strong>${scoreText}</strong>
+          <strong>${progressText}</strong>
         </div>
         <div class="epic-card-bar">
           <div class="epic-card-bar-fill" style="width:${barPct}%; background:${barBg};"></div>
@@ -6221,6 +6243,39 @@ function deleteExpenseRecord(expId) {
   showToast("Gasto eliminado");
 }
 
+function inferMemberSpecialtyBadges(m) {
+  const badges = [];
+  const pushUnique = (key, label) => {
+    if (!badges.some(b => b.key === key)) badges.push({ key, label });
+  };
+
+  if (m.isOrganizer) pushUnique("organizer", "✦ Organizador");
+  if (m.isHost) pushUnique("host", "Anfitrión");
+  if (m.isDriver) pushUnique("driver", "Piloto");
+
+  const joined = (m.claimedNames || []).join(" ").toLowerCase();
+  if (/carne|arrachera|asador|parrilla|carb[oó]n|taco|hamburguesa|pizza|ceviche|pollo|salchicha|comida|salsa|queso|tortilla|pan|postre|verdura/.test(joined)) {
+    pushUnique("chef", "Parrilla & Cocina");
+  }
+  if (/hielo|refresco|coca|soda|cerveza|chela|alcohol|ron|tequila|mezcal|vodka|agua|bebida|hielera|lim[oó]n/.test(joined)) {
+    pushUnique("drinks", "Barra & Hielos");
+  }
+  if (/\bdj\b|controlador|bocina|sonido|audio|cable|playlist|m[uú]sica|micr[oó]fono|proyector|luces/.test(joined)) {
+    pushUnique("sound", "Sonido & DJ");
+  }
+  if ((m.boardGamesCount || 0) > 0 || /juego|nintendo|switch|consola|control|cartas|baraja|torneo|reto|din[aá]mica|smash|mario/.test(joined)) {
+    pushUnique("games", "Juegos & Ambiente");
+  }
+  if ((m.basicsCount || 0) > 0 || /plato|cubierto|servilleta|basura|botana|papa|totopo/.test(joined)) {
+    pushUnique("basics", "Esenciales");
+  }
+  if ((m.proposalsCount > 0 || m.votesCastCount >= 3) && badges.length < 2) {
+    pushUnique("voice", "Voz del Plan");
+  }
+
+  return badges.slice(0, 3);
+}
+
 function computePosadaFinanceAndTiers() {
   const activeAttendees = (attendeesList || []).filter(u => u.attendance !== "declined");
   const activeCount = Math.max(1, activeAttendees.length);
@@ -6242,7 +6297,7 @@ function computePosadaFinanceAndTiers() {
     }
   });
 
-  // Insumos comprometidos (excluyendo actividades descartadas/canceladas y equipo $0 del costo)
+  // Insumos totales (actividades activas + juegos de mesa + básicos de la casa)
   let totalSlots = 0;
   let filledSlots = 0;
   let totalEstimatedConsumables = 0;
@@ -6266,6 +6321,9 @@ function computePosadaFinanceAndTiers() {
       itemsCount: 0,
       edibleItemsCount: 0,
       equipmentCount: 0,
+      basicsCount: 0,
+      boardGamesCount: 0,
+      claimedNames: [],
       proposalsCount: 0,
       votesCastCount: 0,
       estimatedCost: 0,
@@ -6281,7 +6339,6 @@ function computePosadaFinanceAndTiers() {
   (collaborations || []).forEach(c => {
     const isCancelled = c.decisionStatus === "cancelled";
 
-    // Contar propuestas y votos emitidos (participación organizacional)
     const authorEm = (c.authorEmail || "").toLowerCase();
     if (authorEm && memberMetrics[authorEm]) {
       memberMetrics[authorEm].proposalsCount += 1;
@@ -6306,6 +6363,7 @@ function computePosadaFinanceAndTiers() {
           const em = (cl.email || "").toLowerCase();
           if (memberMetrics[em]) {
             memberMetrics[em].itemsCount += 1;
+            memberMetrics[em].claimedNames.push(`${it.name || ""} ${c.title || ""}`);
             if (nonEdible) memberMetrics[em].equipmentCount += 1;
             else memberMetrics[em].edibleItemsCount += 1;
             memberMetrics[em].estimatedCost += share;
@@ -6314,22 +6372,25 @@ function computePosadaFinanceAndTiers() {
       }
     });
 
-    // Sub-opciones de Juegos de Mesa reclamadas (equipo $0, pero suma aporte integral)
+    // Juegos de mesa incluidos en la meta total de lo que debemos llevar
     (Array.isArray(c.boardGames) ? c.boardGames : []).forEach(bg => {
+      totalSlots += 1;
       (Array.isArray(bg.votes) ? bg.votes : []).forEach(vEm => {
         const k = (vEm || "").toLowerCase();
         if (memberMetrics[k]) memberMetrics[k].votesCastCount += 1;
       });
       if (bg.ownerEmail) {
+        filledSlots += 1;
         const em = bg.ownerEmail.toLowerCase();
         if (memberMetrics[em]) {
           memberMetrics[em].itemsCount += 1;
           memberMetrics[em].equipmentCount += 1;
+          memberMetrics[em].boardGamesCount += 1;
+          memberMetrics[em].claimedNames.push(bg.name || "juego de mesa");
         }
       }
     });
 
-    // Sub-votos de Reels de Instagram
     (Array.isArray(c.reels) ? c.reels : []).forEach(rl => {
       (Array.isArray(rl.votes) ? rl.votes : []).forEach(vEm => {
         const k = (vEm || "").toLowerCase();
@@ -6353,6 +6414,8 @@ function computePosadaFinanceAndTiers() {
         const em = (cl.email || "").toLowerCase();
         if (memberMetrics[em]) {
           memberMetrics[em].itemsCount += 1;
+          memberMetrics[em].basicsCount += 1;
+          memberMetrics[em].claimedNames.push(add.name || "");
           if (nonEdible) memberMetrics[em].equipmentCount += 1;
           else memberMetrics[em].edibleItemsCount += 1;
           memberMetrics[em].estimatedCost += share;
@@ -6366,66 +6429,73 @@ function computePosadaFinanceAndTiers() {
   const hasRealExpenses = totalCommunityReal > 0;
   const referenceShare = hasRealExpenses ? fairCommunityShare : fairEstimatedShare;
 
-  // NUEVA FILOSOFÍA DE RANGO: Aporte Integral (no tamaño de cartera)
+  // ZONA DE EQUILIBRIO: meta dinámica para completar el 100% de lo que debemos llevar de forma pareja
+  const fairItemsTarget = Math.max(1, Math.ceil(totalSlots / activeCount));
+
   const list = Object.values(memberMetrics).map(m => {
     const effectiveSpend = hasRealExpenses ? m.communityPaid : m.estimatedCost;
     const balance = m.user.attendance === "declined" ? 0 : (effectiveSpend - referenceShare);
+    const specialtyBadges = inferMemberSpecialtyBadges(m);
+    const structuralFull = m.isHost || m.isDriver || m.isOrganizer;
+    const rawUnits = m.itemsCount + (m.communityPaid > 0 ? 1 : 0);
+    const effectiveUnits = structuralFull ? fairItemsTarget : Math.min(fairItemsTarget, rawUnits);
+    const balancePct = m.user.attendance === "declined"
+      ? 0
+      : Math.min(100, Math.round((effectiveUnits / fairItemsTarget) * 100));
 
-    const attPts = m.user.attendance === "confirmed" ? 10 : 0;
-    const hostPts = m.isHost ? 35 : 0;
-    const orgPts = m.isOrganizer ? 50 : 0;
-    const driverPts = m.isDriver ? 35 : 0;
-    const itemsPts = m.itemsCount * 15; // Comestibles y equipo/montaje $0 valen exactamente igual
-    const participationPts = Math.min(10, (m.proposalsCount * 5) + (m.votesCastCount * 2));
-    const communityFundPts = m.communityPaid > 0 ? 15 : 0; // Fijo, no por monto
-
-    const score = attPts + hostPts + orgPts + driverPts + itemsPts + participationPts + communityFundPts;
-    return { ...m, effectiveSpend, balance, score };
+    return {
+      ...m,
+      effectiveSpend,
+      balance,
+      specialtyBadges,
+      effectiveUnits,
+      balancePct,
+      score: balancePct // compatibilidad con vistas existentes
+    };
   });
 
-  const activeScores = list.filter(x => x.user.attendance !== "declined").map(x => x.score);
-  const maxScore = Math.max(1, ...activeScores);
-  const avgScore = activeScores.length > 0
-    ? activeScores.reduce((a, b) => a + b, 0) / activeScores.length
-    : 0;
-
-  // Escala Épica basada en Aporte Integral
+  // Estados horizontales de equilibrio (sin jerarquía vertical ni etiquetas que hagan sentir menos)
   list.forEach(m => {
     const att = m.user.attendance || "pending";
     if (att === "declined") {
       m.tierKey = "declined";
       m.tierLabel = "No va";
+      m.isBalanced = false;
       return;
     }
 
-    const hasConcreteContribution = m.itemsCount > 0 || m.isDriver || m.isHost || m.isOrganizer || m.communityPaid > 0;
-    if ((att === "pending" || att === "unanswered") && !hasConcreteContribution) {
-      m.tierKey = "pending";
-      m.tierLabel = "Pendiente";
+    if (m.effectiveUnits >= fairItemsTarget) {
+      m.tierKey = "balanced";
+      m.tierLabel = "En equilibrio";
+      m.isBalanced = true;
       return;
     }
 
-    if (!hasConcreteContribution) {
-      m.tierKey = "active";
-      m.tierLabel = "Activo";
+    if (m.effectiveUnits > 0) {
+      m.tierKey = "progress";
+      m.tierLabel = `En camino (${m.effectiveUnits}/${fairItemsTarget})`;
+      m.isBalanced = false;
       return;
     }
 
-    const ratio = m.score / maxScore;
-    if (m.isOrganizer || (m.score >= 55 && (ratio >= 0.78 || m.score === maxScore))) {
-      m.tierKey = "leader";
-      m.tierLabel = "Líder";
-    } else if (m.score >= 35 || m.score >= avgScore || m.isDriver || m.isHost) {
-      m.tierKey = "pillar";
-      m.tierLabel = "Pilar";
-    } else {
-      m.tierKey = "booster";
-      m.tierLabel = "Impulsor";
+    if (att === "confirmed" || att === "seen") {
+      m.tierKey = "confirmed_open";
+      m.tierLabel = "Confirmado";
+      m.isBalanced = false;
+      return;
     }
+
+    m.tierKey = "pending";
+    m.tierLabel = "Por confirmar";
+    m.isBalanced = false;
   });
 
-  const tierRank = { leader: 0, pillar: 1, booster: 2, active: 3, pending: 4, declined: 5 };
-  list.sort((a, b) => (tierRank[a.tierKey] - tierRank[b.tierKey]) || (b.score - a.score));
+  const tierRank = { balanced: 0, progress: 1, confirmed_open: 2, pending: 3, declined: 4 };
+  list.sort((a, b) => {
+    if (Boolean(a.isOrganizer) !== Boolean(b.isOrganizer)) return a.isOrganizer ? -1 : 1;
+    if (tierRank[a.tierKey] !== tierRank[b.tierKey]) return tierRank[a.tierKey] - tierRank[b.tierKey];
+    return (a.user.name || "").localeCompare(b.user.name || "");
+  });
 
   const totalSeatsWithDrivers = (carsList || []).reduce((acc, c) => acc + Math.max(0, Number(c.seats) || 0) + 1, 0);
   const occupiedSeatsWithDrivers = (carsList || []).reduce((acc, c) => acc + ((c.passengers || []).length) + 1, 0);
@@ -6437,6 +6507,7 @@ function computePosadaFinanceAndTiers() {
     declinedCount: (attendeesList || []).filter(u => u.attendance === "declined").length,
     totalSlots,
     filledSlots,
+    fairItemsTarget,
     progressPct: totalSlots > 0 ? Math.min(100, Math.round((filledSlots / totalSlots) * 100)) : 0,
     totalCommunityReal,
     totalPersonalReal,
@@ -6570,12 +6641,11 @@ function renderExpensesSection() {
 let visualSummaryMode = "member"; // "member" | "general"
 
 const EPIC_TIER_COLORS = {
-  leader: "#DC2626",
-  pillar: "#D97706",
-  booster: "#7C3AED",
-  active: "#2563EB",
-  pending: "#94A3B8",
-  declined: "#94A3B8"
+  balanced: "#059669",
+  progress: "#0284C7",
+  confirmed_open: "#52525B",
+  pending: "#A1A1AA",
+  declined: "#A1A1AA"
 };
 
 function setVisualSummaryMode(mode = "member") {
@@ -6752,7 +6822,7 @@ function renderVisualSummarySection() {
     const confirmPct = Math.round((confirmedCount / totalGuests) * 100);
     const totalSeats = (carsList || []).reduce((acc, c) => acc + (Number(c.seats) || 0) + 1, 0);
 
-    const tierCounts = { leader: 0, pillar: 0, booster: 0, active: 0, pending: 0 };
+    const tierCounts = { balanced: 0, progress: 0, confirmed_open: 0, pending: 0 };
     (fin.members || []).forEach(m => {
       if (tierCounts[m.tierKey] !== undefined) tierCounts[m.tierKey] += 1;
     });
@@ -6762,13 +6832,12 @@ function renderVisualSummarySection() {
       .slice(0, 4);
 
     chartsWrap.innerHTML =
-      buildSvgDonutChart(fin.progressPct, `${fin.progressPct}%`, "Avance Global", `${fin.filledSlots}/${fin.totalSlots} insumos`, "#008F7A") +
-      buildSvgBarChart("Escala Épica del Grupo", [
-        { label: "Líder", value: tierCounts.leader, displayValue: `${tierCounts.leader}`, color: "#DC2626" },
-        { label: "Pilar", value: tierCounts.pillar, displayValue: `${tierCounts.pillar}`, color: "#D97706" },
-        { label: "Impulsor", value: tierCounts.booster, displayValue: `${tierCounts.booster}`, color: "#7C3AED" },
-        { label: "Activo", value: tierCounts.active, displayValue: `${tierCounts.active}`, color: "#2563EB" },
-        { label: "Pendiente", value: tierCounts.pending, displayValue: `${tierCounts.pending}`, color: "#94A3B8" }
+      buildSvgDonutChart(fin.progressPct, `${fin.progressPct}%`, "Avance Global", `${fin.filledSlots}/${fin.totalSlots} listos`, "#09090B") +
+      buildSvgBarChart("Equilibrio del Grupo", [
+        { label: "Equilibrio", value: tierCounts.balanced, displayValue: `${tierCounts.balanced}`, color: "#059669" },
+        { label: "En camino", value: tierCounts.progress, displayValue: `${tierCounts.progress}`, color: "#0284C7" },
+        { label: "Confirmado", value: tierCounts.confirmed_open, displayValue: `${tierCounts.confirmed_open}`, color: "#52525B" },
+        { label: "Por conf.", value: tierCounts.pending, displayValue: `${tierCounts.pending}`, color: "#A1A1AA" }
       ]);
 
     detailsWrap.innerHTML = `
@@ -6994,24 +7063,23 @@ function exportVisualSummaryPng() {
     const confirmedCount = (attendeesList || []).filter(u => u.attendance === "confirmed").length;
     const totalGuests = (attendeesList || []).length || 13;
     const totalSeats = (carsList || []).reduce((acc, c) => acc + (Number(c.seats) || 0) + 1, 0);
-    const tierCounts = { leader: 0, pillar: 0, booster: 0, active: 0, pending: 0 };
+    const tierCounts = { balanced: 0, progress: 0, confirmed_open: 0, pending: 0 };
     (fin.members || []).forEach(m => { if (tierCounts[m.tierKey] !== undefined) tierCounts[m.tierKey] += 1; });
 
-    ctx.fillStyle = "#8E939E";
+    ctx.fillStyle = "#71717A";
     ctx.font = "600 11px monospace";
     ctx.fillText("POSADA CHELEM 2026 • SÁBADO 19 DIC", 46, 56);
 
-    ctx.fillStyle = "#111214";
-    ctx.font = "700 28px Georgia, serif";
+    ctx.fillStyle = "#09090B";
+    ctx.font = "700 28px sans-serif";
     ctx.fillText("Estado General", 46, 90);
 
-    drawDonut(120, 195, 56, fin.progressPct, "#008F7A", `${fin.progressPct}%`, `${fin.filledSlots}/${fin.totalSlots} insumos`);
-    drawBars(232, 128, [
-      { label: "Líder", value: tierCounts.leader, displayValue: `${tierCounts.leader}`, color: "#DC2626" },
-      { label: "Pilar", value: tierCounts.pillar, displayValue: `${tierCounts.pillar}`, color: "#D97706" },
-      { label: "Impulsor", value: tierCounts.booster, displayValue: `${tierCounts.booster}`, color: "#7C3AED" },
-      { label: "Activo", value: tierCounts.active, displayValue: `${tierCounts.active}`, color: "#2563EB" },
-      { label: "Pendiente", value: tierCounts.pending, displayValue: `${tierCounts.pending}`, color: "#94A3B8" }
+    drawDonut(120, 195, 56, fin.progressPct, "#09090B", `${fin.progressPct}%`, `${fin.filledSlots}/${fin.totalSlots} listos`);
+    drawBars(232, 134, [
+      { label: "Equilibrio", value: tierCounts.balanced, displayValue: `${tierCounts.balanced}`, color: "#059669" },
+      { label: "En camino", value: tierCounts.progress, displayValue: `${tierCounts.progress}`, color: "#0284C7" },
+      { label: "Confirmado", value: tierCounts.confirmed_open, displayValue: `${tierCounts.confirmed_open}`, color: "#52525B" },
+      { label: "Por conf.", value: tierCounts.pending, displayValue: `${tierCounts.pending}`, color: "#A1A1AA" }
     ]);
 
     ctx.fillStyle = "#111214";
@@ -7041,6 +7109,13 @@ const SCHEDULE_DAYS = [
   { key: "sab", label: "Sábado 19 Dic", subtitle: "Llegada, tarde de playa, cena y noche" },
   { key: "dom", label: "Domingo 20 Dic", subtitle: "Desayuno, piscina y regreso" }
 ];
+
+const SCHEDULE_BLOCK_ICONS = {
+  stage1: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></svg>`,
+  stage2: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 10V2"/><path d="m4.93 10.93 1.41 1.41"/><path d="M2 18h2"/><path d="M20 18h2"/><path d="m19.07 10.93-1.41 1.41"/><path d="M22 22H2"/><path d="M16 18a4 4 0 0 0-8 0"/></svg>`,
+  stage2b: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>`,
+  stage3: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2v4"/><path d="m4.93 7.93 1.41 1.41"/><path d="m19.07 7.93-1.41 1.41"/><path d="M2 16h20"/><path d="M16 16a4 4 0 0 0-8 0"/><path d="M5 20h14"/></svg>`
+};
 
 const SCHEDULE_BLOCKS = [
   { key: "stage1",  day: "sab", dayShort: "Sáb", moment: "Tarde",     subtitle: "Llegada, almuerzo & playa",   label: "Sáb. Tarde · Almuerzo & Playa",   range: "14:00 – 18:30", defaultTime: "15:30", accent: "#D97706", theme: "block-amber" },
@@ -7582,7 +7657,8 @@ function renderChronologicalBoard() {
       section.innerHTML = `
         <div class="timeline-moment-head">
           <div class="timeline-moment-identity">
-            <span class="timeline-moment-badge" style="background:${block.accent};">${block.moment}</span>
+            <span class="timeline-moment-icon" style="color:${block.accent};">${SCHEDULE_BLOCK_ICONS[block.key] || ""}</span>
+            <span class="timeline-moment-badge">${block.moment}</span>
             <span class="timeline-moment-range">${block.range}</span>
             <span class="timeline-moment-sub">${block.subtitle}</span>
           </div>
