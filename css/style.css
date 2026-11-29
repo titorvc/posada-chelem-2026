@@ -12984,3 +12984,172 @@ body {
   font-weight: 700 !important;
   letter-spacing: -0.02em !important;
 }
+
+/* ==========================================================================
+   ITINERARIO EN 2 BLOQUES: 1. POR DEFINIR (CON FECHA LÍMITE) -> 2. YA LISTO
+   ========================================================================== */
+.itinerary-decide-section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.itinerary-section-kicker {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 0 2px;
+}
+
+.itinerary-section-kicker.is-confirmed-kicker {
+  margin-top: 6px;
+}
+
+.itinerary-kicker-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.itinerary-kicker-left strong {
+  font-size: 0.92rem;
+  font-weight: 700;
+  color: var(--ink);
+  letter-spacing: -0.015em;
+}
+
+.itinerary-kicker-count {
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  color: var(--ink-muted);
+}
+
+.itinerary-deadline-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 10px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border);
+  background: var(--bg-card);
+  font-family: var(--font-mono);
+  font-size: 0.71rem;
+  font-weight: 600;
+  color: var(--ink-secondary);
+}
+
+.itinerary-deadline-pill.is-urgent {
+  border-color: rgba(220, 38, 38, 0.35);
+  background: #FEF2F2;
+  color: #B91C1C;
+}
+
+.itinerary-decide-done {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: #ECFDF5;
+  border: 1px solid #A7F3D0;
+  color: #047857;
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+
+.itinerary-decide-card {
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  overflow: hidden;
+  box-shadow: 0 1px 2px rgba(9, 9, 11, 0.03);
+}
+
+.itinerary-pending-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.itinerary-pending-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 11px 14px;
+  border-bottom: 1px solid var(--border);
+  transition: background 0.14s ease;
+}
+
+.itinerary-pending-row:last-child {
+  border-bottom: none;
+}
+
+.itinerary-pending-row:hover {
+  background: var(--bg-page);
+}
+
+.itinerary-pending-main {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  border: none;
+  background: none;
+  padding: 0;
+  min-width: 0;
+  flex: 1;
+  text-align: left;
+  cursor: pointer;
+}
+
+.itinerary-pending-time {
+  font-family: var(--font-mono);
+  font-size: 0.74rem;
+  font-weight: 700;
+  color: var(--ink-secondary);
+  padding: 2px 7px;
+  border-radius: var(--radius-pill);
+  background: var(--bg-subtle);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.itinerary-pending-title {
+  font-size: 0.88rem;
+  font-weight: 600;
+  color: var(--ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.itinerary-pending-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.itinerary-pending-empty {
+  padding: 14px;
+  font-size: 0.8rem;
+  color: var(--ink-muted);
+  text-align: center;
+}
+
+@media (max-width: 640px) {
+  .itinerary-pending-row {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 8px;
+  }
+
+  .itinerary-pending-actions {
+    width: 100%;
+    justify-content: flex-end;
+  }
+}

@@ -7828,7 +7828,23 @@ function setActiveMainTab(tabId) {
   window.scrollTo({ top: 0, behavior: "smooth" });
 }
 
-// --- Renderizado Unificado del Tablero Cronológico (Claridad 5.0: Línea de Tiempo por Día y Momento) ---
+// Fecha límite para cerrar decisiones del plan (8 días antes de la posada)
+const PLAN_DECISION_DEADLINE_ISO = "2026-12-11T23:59:59-06:00";
+
+function getDecisionDeadlineInfo() {
+  const now = new Date();
+  const limit = new Date(PLAN_DECISION_DEADLINE_ISO);
+  const diffDays = Math.ceil((limit.getTime() - now.getTime()) / (1000 * 60 * 60 * 24));
+  if (diffDays <= 0) {
+    return { label: "Cierre de planes: Hoy", urgent: true };
+  }
+  return {
+    label: `Cierre de planes: Vie 11 Dic · Faltan ${diffDays} día${diffDays === 1 ? "" : "s"}`,
+    urgent: diffDays <= 4
+  };
+}
+
+// --- Renderizado Unificado del Tablero Cronológico (1. Por definir con fecha límite -> 2. Ya listo en el itinerario) ---
 function renderChronologicalBoard() {
   const boardRoot = document.getElementById("chronologicalBoardRoot");
   const cancelledContainer = document.getElementById("cancelledPlansContainer");
@@ -7838,16 +7854,104 @@ function renderChronologicalBoard() {
   const activePlans = (collaborations || []).filter(c => c.decisionStatus !== "cancelled");
   const cancelledPlans = (collaborations || []).filter(c => c.decisionStatus === "cancelled");
 
-  const matchesActiveFilter = (c) => {
-    if (agendaBoardView === "all") return true;
-    if (agendaBoardView === "confirmed") return c.decisionStatus === "confirmed";
-    const isFood = (c.category || "").toLowerCase().includes("comida") || (c.category || "").toLowerCase().includes("bebida");
-    if (agendaBoardView === "food") return isFood;
-    if (agendaBoardView === "activity") return !isFood;
+  const isFoodPlan = (c) => (c.category || "").toLowerCase().includes("comida") || (c.category || "").toLowerCase().includes("bebida");
+  const matchesTypeFilter = (c) => {
+    if (agendaBoardView === "food") return isFoodPlan(c);
+    if (agendaBoardView === "activity") return !isFoodPlan(c);
     return true;
   };
 
+  const pendingPlans = activePlans
+    .filter(c => c.decisionStatus !== "confirmed" && matchesTypeFilter(c))
+    .sort((a, b) => ((b.votes || []).length - (a.votes || []).length) || (a.title || "").localeCompare(b.title || ""));
+
+  const confirmedPlans = activePlans.filter(c => c.decisionStatus === "confirmed" && matchesTypeFilter(c));
+
+  const mealSlots = [
+    { label: "Almuerzo Sáb", decided: activePlans.some(c => c.decisionStatus === "confirmed" && (c.stage || "stage2") === "stage1" && isFoodPlan(c)) },
+    { label: "Cena Sáb",     decided: activePlans.some(c => c.decisionStatus === "confirmed" && (c.stage || "stage2") === "stage2" && isFoodPlan(c)) },
+    { label: "Desayuno Dom", decided: activePlans.some(c => c.decisionStatus === "confirmed" && (c.stage || "stage2") === "stage3" && isFoodPlan(c)) }
+  ];
+  const pendingMealsCount = mealSlots.filter(ms => !ms.decided).length;
+  const deadline = getDecisionDeadlineInfo();
+
   boardRoot.innerHTML = "";
+
+  // BLOQUE 1: POR DEFINIR (siempre primero, salvo cuando el usuario filtra exclusivamente "Elegidas")
+  if (agendaBoardView !== "confirmed") {
+    const decideBox = document.createElement("section");
+    decideBox.className = "itinerary-decide-section";
+
+    if (pendingPlans.length === 0 && pendingMealsCount === 0) {
+      decideBox.innerHTML = `
+        <div class="itinerary-decide-done">
+          <span>&#10003; Todo el plan está definido</span>
+          <span class="itinerary-deadline-pill">${deadline.label}</span>
+        </div>
+      `;
+    } else {
+      const mealPillsHtml = mealSlots.map(ms => `
+        <span class="bring-meal-chip ${ms.decided ? "is-decided" : "is-pending"}" style="cursor:default;">
+          <span>${ms.decided ? "&#10003;" : "&#9675;"}</span>
+          <span>${ms.label}</span>
+        </span>
+      `).join("");
+
+      const pendingRowsHtml = pendingPlans.length > 0
+        ? pendingPlans.map(p => {
+            const blk = SCHEDULE_BLOCKS.find(b => b.key === (p.stage || "stage2")) || SCHEDULE_BLOCKS[1];
+            const votes = Array.isArray(p.votes) ? p.votes : [];
+            const hasVoted = Boolean(currentUser && votes.some(v => (v || "").toLowerCase() === currentUser.email.toLowerCase()));
+            return `
+              <div class="itinerary-pending-row">
+                <button type="button" class="itinerary-pending-main" onclick="openPlanDetailDrawer(${p.id})">
+                  <span class="itinerary-pending-time">${blk.dayShort} ${p.approxTime || blk.defaultTime}</span>
+                  <span class="itinerary-pending-title">${p.title}</span>
+                </button>
+                <div class="itinerary-pending-actions">
+                  <button type="button" class="btn-vote-collab ${hasVoted ? "is-voted" : ""}" onclick="toggleVoteCollab(${p.id})" title="${hasVoted ? "Quitar voto" : "Votar"}">&#9650; ${votes.length}</button>
+                  <button type="button" class="bring-decide-btn is-yes" onclick="setCollabDecisionStatus(${p.id}, 'confirmed')" title="Confirmar en el itinerario">&#10003; Sí va</button>
+                  <button type="button" class="bring-decide-btn is-no" onclick="setCollabDecisionStatus(${p.id}, 'cancelled')" title="Descartar">&times;</button>
+                </div>
+              </div>
+            `;
+          }).join("")
+        : `<div class="itinerary-pending-empty">No hay propuestas abiertas aquí. <button type="button" class="subm-inline-link" onclick="focusPusioWithPrompt('')">+ Proponer una opción</button></div>`;
+
+      decideBox.innerHTML = `
+        <div class="itinerary-section-kicker">
+          <div class="itinerary-kicker-left">
+            <span class="bring-step-num">1</span>
+            <strong>Por definir</strong>
+            <span class="itinerary-kicker-count">${pendingPlans.length} propuesta${pendingPlans.length === 1 ? "" : "s"}</span>
+          </div>
+          <span class="itinerary-deadline-pill ${deadline.urgent ? "is-urgent" : ""}">${deadline.label}</span>
+        </div>
+
+        <div class="itinerary-decide-card">
+          <div class="bring-meals-row" style="padding:10px 14px; border-bottom:1px solid var(--border); background:var(--bg-page);">
+            <span class="bring-meals-label">Comidas esenciales:</span>
+            ${mealPillsHtml}
+          </div>
+          <div class="itinerary-pending-list">${pendingRowsHtml}</div>
+        </div>
+      `;
+    }
+    boardRoot.appendChild(decideBox);
+  }
+
+  // BLOQUE 2: YA LISTO EN EL ITINERARIO (SOLO LO CONFIRMADO, EN LÍNEA DE TIEMPO POR DÍA Y MOMENTO)
+  const confirmedHeader = document.createElement("div");
+  confirmedHeader.className = "itinerary-section-kicker is-confirmed-kicker";
+  confirmedHeader.innerHTML = `
+    <div class="itinerary-kicker-left">
+      <span class="bring-step-num is-solid">2</span>
+      <strong>Ya listo en el itinerario</strong>
+      <span class="itinerary-kicker-count">${confirmedPlans.length} confirmada${confirmedPlans.length === 1 ? "" : "s"}</span>
+    </div>
+  `;
+  boardRoot.appendChild(confirmedHeader);
+
   const isStrictFilter = agendaBoardView !== "all";
   let totalVisibleCards = 0;
 
@@ -7860,15 +7964,12 @@ function renderChronologicalBoard() {
     const blocksFrag = document.createDocumentFragment();
 
     dayBlocks.forEach(block => {
-      const blockPlans = activePlans
-        .filter(c => (c.stage || "stage2") === block.key && matchesActiveFilter(c))
+      const blockPlans = confirmedPlans
+        .filter(c => (c.stage || "stage2") === block.key)
         .sort((a, b) => {
           const ta = parseTimeToMinutes(a.approxTime || block.defaultTime);
           const tb = parseTimeToMinutes(b.approxTime || block.defaultTime);
           if (ta !== tb) return ta - tb;
-          if ((a.decisionStatus === "confirmed") !== (b.decisionStatus === "confirmed")) {
-            return a.decisionStatus === "confirmed" ? -1 : 1;
-          }
           const oa = typeof a.sortOrder === "number" ? a.sortOrder : 999;
           const ob = typeof b.sortOrder === "number" ? b.sortOrder : 999;
           if (oa !== ob) return oa - ob;
@@ -7879,7 +7980,7 @@ function renderChronologicalBoard() {
       totalVisibleCards += blockPlans.length;
 
       const section = document.createElement("div");
-      const hideWhenEmpty = isStrictFilter && blockPlans.length === 0;
+      const hideWhenEmpty = blockPlans.length === 0;
       section.className = `schedule-block-drop timeline-moment-block ${block.theme} ${hideWhenEmpty ? "is-empty-filtered" : ""}`;
       section.setAttribute("data-schedule-block", block.key);
       section.ondragover = handleScheduleBlockDragOver;
@@ -7901,7 +8002,7 @@ function renderChronologicalBoard() {
 
       const railWrap = section.querySelector(`#scheduleCards_${block.key}`);
       if (blockPlans.length === 0) {
-        railWrap.innerHTML = `<div class="schedule-empty-drop">Sin actividades en este horario &mdash; arrastra una aquí</div>`;
+        railWrap.innerHTML = `<div class="schedule-empty-drop">Arrastra aquí una actividad</div>`;
       } else {
         blockPlans.forEach(plan => {
           railWrap.appendChild(createTimelineActivityRow(plan, block));
@@ -7911,7 +8012,7 @@ function renderChronologicalBoard() {
       blocksFrag.appendChild(section);
     });
 
-    if (isStrictFilter && dayVisibleCount === 0) {
+    if (dayVisibleCount === 0) {
       daySection.classList.add("is-empty-filtered");
     }
 
@@ -7926,19 +8027,21 @@ function renderChronologicalBoard() {
     boardRoot.appendChild(daySection);
   });
 
+  if (totalVisibleCards === 0) {
+    const emptyBox = document.createElement("div");
+    emptyBox.className = "schedule-empty-drop";
+    emptyBox.style.padding = "22px 16px";
+    emptyBox.innerHTML = isStrictFilter
+      ? `Aún no hay actividades confirmadas en este filtro. <button type="button" class="btn btn-secondary btn-sm" style="margin-left:8px;" onclick="setAgendaBoardView('all')">Ver todo</button>`
+      : `Aún no hay actividades confirmadas. Pulsa <strong>✓ Sí va</strong> arriba para fijar las primeras en el itinerario.`;
+    boardRoot.appendChild(emptyBox);
+  }
+
   if (typeof syncPlanSubViewUI === "function") {
     syncPlanSubViewUI();
   }
   if (activeDrawerCollabId) {
     renderPlanDetailDrawer();
-  }
-
-  if (totalVisibleCards === 0 && isStrictFilter) {
-    const emptyBox = document.createElement("div");
-    emptyBox.className = "schedule-empty-drop";
-    emptyBox.style.padding = "24px 16px";
-    emptyBox.innerHTML = `No hay actividades en este filtro todavía. <button type="button" class="btn btn-secondary btn-sm" style="margin-left:8px;" onclick="setAgendaBoardView('all')">Ver todo</button>`;
-    boardRoot.appendChild(emptyBox);
   }
 
   if (cancelledCountEl) cancelledCountEl.textContent = String(cancelledPlans.length);
