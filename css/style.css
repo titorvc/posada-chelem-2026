@@ -5,7 +5,7 @@
    Cero Emojis • Sin Elementos Futuristas Estridentes
    ========================================================================== */
 
-@import url('https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600&display=swap');
 
 :root {
   --bg-page: #FAFAFA;
@@ -56,7 +56,7 @@
 
   --font-serif: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
   --font-display: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
-  --font-epic: 'Cinzel', Georgia, serif;
+  --font-epic: 'Space Grotesk', 'Plus Jakarta Sans', -apple-system, sans-serif;
   --font-sans: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
   --font-mono: 'JetBrains Mono', monospace;
 
@@ -184,9 +184,9 @@ body {
 }
 
 .session-status {
-  font-family: var(--font-serif);
-  font-style: italic;
-  font-size: 0.78rem;
+  font-family: var(--font-sans);
+  font-style: normal;
+  font-size: 0.76rem;
   color: var(--ink-secondary);
   display: block;
 }
@@ -11461,9 +11461,10 @@ body {
 
 .org-epic-title {
   font-family: var(--font-epic);
-  font-size: 0.68rem;
+  font-style: normal;
+  font-size: 0.7rem;
   font-weight: 700;
-  letter-spacing: 0.12em;
+  letter-spacing: 0.1em;
   text-transform: uppercase;
   background: linear-gradient(90deg, #0369A1 0%, #0EA5E9 55%, #0284C7 100%);
   -webkit-background-clip: text;
@@ -11494,7 +11495,8 @@ body {
 .specialty-badge.is-sp-organizer,
 .organizer-micro-tag {
   font-family: var(--font-epic);
-  letter-spacing: 0.08em;
+  font-style: normal;
+  letter-spacing: 0.06em;
   text-transform: uppercase;
 }
 
