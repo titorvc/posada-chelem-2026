@@ -1668,125 +1668,97 @@ function renderMySummary() {
     const totalAttendeesConfirmed = attendeesList.filter(u => u.attendance === "confirmed").length;
     const totalCarsActive = carsList.length;
 
-    const myItemsListHtml = claimedItemsCount > 0
+    const myFin = computePosadaFinanceAndTiers();
+    const myMember = (myFin.members || []).find(m => (m.user.email || "").toLowerCase() === currentUser.email.toLowerCase()) || null;
+    const isOrg = isOrganizerEmail(currentUser.email);
+    const myBadges = (myMember && Array.isArray(myMember.specialtyBadges)) ? myMember.specialtyBadges : [];
+    const myBadgesHtml = myBadges.length > 0
+      ? `<div class="subm-badges-row">${myBadges.map(b => `<span class="specialty-badge is-sp-${b.key}">${b.label}</span>`).join("")}</div>`
+      : "";
+    const eqLabel = myMember ? myMember.tierLabel : statusBadgeLabel;
+
+    const allMyRows = [
+      ...myCollabItems.map(x => ({
+        title: x.itemName,
+        sub: [x.planTitle, x.others.length > 0 ? `Con ${x.others.join(", ")}` : ""].filter(Boolean).join(" · "),
+        costText: x.myShareCost > 0 ? `~$${x.myShareCost}` : "Sin costo"
+      })),
+      ...myAdditionalItems.map(x => ({
+        title: x.name,
+        sub: ["Básico de casa", x.others.length > 0 ? `Con ${x.others.join(", ")}` : ""].filter(Boolean).join(" · "),
+        costText: x.myShareCost > 0 ? `~$${x.myShareCost}` : "Sin costo"
+      }))
+    ];
+
+    const myItemsListHtml = allMyRows.length > 0
       ? `
-        <div class="summary-checklist-block">
-          <div class="summary-checklist-title">Mis aportes (${claimedItemsCount})</div>
-          <ul class="summary-checklist-ul">
-            ${myCollabItems.map(x => {
-              const isFoodCat = (x.category || "").toLowerCase().includes("comida") || (x.category || "").toLowerCase().includes("bebida");
-              const catClass = isFoodCat ? "is-cat-food" : "is-cat-activity";
-              const catBadge = isFoodCat ? "Comida" : "Actividad";
-              const sharedHtml = x.others.length > 0
-                ? `<span class="summary-shared-pill">Compartido con ${x.others.join(", ")} (entre ${x.shareCount})</span>`
-                : `<span class="summary-solo-pill">Individual</span>`;
-              return `
-              <li class="summary-checklist-li ${catClass}">
-                <span class="summary-check-dot"></span>
-                <div class="summary-check-text">
-                  <div class="summary-item-top-line">
-                    <strong>${x.itemName}</strong>
-                    <span class="summary-cost-pill">~$${x.myShareCost} MXN</span>
-                  </div>
-                  <span><em class="summary-cat-tag">${catBadge}</em> &bull; ${x.planTitle}</span>
-                  ${x.qtyHint ? `<span class="summary-qty-line">Cantidad sugerida: ${x.qtyHint}${x.shareCount > 1 ? ` (dividido entre ${x.shareCount})` : ''}</span>` : ''}
-                  <div style="margin-top:3px;">${sharedHtml}</div>
+        <div class="subm-section">
+          <div class="subm-section-head">
+            <span>Qué llevas (${allMyRows.length})</span>
+            <span class="subm-quiet-note">Trae tu Yeti</span>
+          </div>
+          <div class="subm-flat-list">
+            ${allMyRows.map(r => `
+              <div class="subm-flat-row">
+                <div class="subm-flat-left">
+                  <span class="subm-flat-title">${r.title}</span>
+                  ${r.sub ? `<span class="subm-flat-sub">${r.sub}</span>` : ""}
                 </div>
-              </li>
-            `;
-            }).join("")}
-            ${myAdditionalItems.map(x => {
-              const sharedHtml = x.others.length > 0
-                ? `<span class="summary-shared-pill">Compartido con ${x.others.join(", ")} (entre ${x.shareCount})</span>`
-                : `<span class="summary-solo-pill">Individual</span>`;
-              return `
-              <li class="summary-checklist-li is-cat-additional">
-                <span class="summary-check-dot"></span>
-                <div class="summary-check-text">
-                  <div class="summary-item-top-line">
-                    <strong>${x.name}</strong>
-                    <span class="summary-cost-pill">~$${x.myShareCost} MXN</span>
-                  </div>
-                  <span><em class="summary-cat-tag">Adicional</em>${x.qtyHint ? ` &bull; ${x.qtyHint}` : ""}</span>
-                  <div style="margin-top:3px;">${sharedHtml}</div>
-                </div>
-              </li>
-            `;
-            }).join("")}
-          </ul>
+                <span class="subm-flat-right ${r.costText === "Sin costo" ? "is-free" : ""}">${r.costText}</span>
+              </div>
+            `).join("")}
+          </div>
         </div>
       `
       : `
-        <div class="summary-checklist-empty">
-          Todav&iacute;a no apartas ning&uacute;n insumo. Baja al tablero y pulsa <em>&ldquo;Yo lo llevo&rdquo;</em>.
+        <div class="subm-empty">
+          <span>Aún no apartas nada.</span>
+          <button type="button" class="subm-inline-link" onclick="closeModal('modalUserSummary'); setActiveMainTab('tab-plan'); setPlanSubView('bring'); setBringFilter('missing');">Ver qué falta &rarr;</button>
         </div>
       `;
 
     return `
-      <div class="my-summary-user-box modal-user-box-layout summary-v2-layout">
-        <!-- Cabecera compacta: Avatar, nombre y asistencia -->
-        <div class="summary-v2-top">
-          <div class="user-summary-avatar-wrap" onclick="closeModal('modalUserSummary'); selectUserForCustomization(${currentUser.id})" title="Clic para editar tu muñequito">
+      <div class="subm-clean-shell">
+        <div class="subm-header">
+          <div class="subm-avatar-btn ${isOrg ? "is-organizer-avatar" : ""}" onclick="closeModal('modalUserSummary'); selectUserForCustomization(${currentUser.id})" title="Editar personaje">
             ${renderRobotSVG(currentUser.robot, null, null, true)}
-            <span class="user-summary-edit-badge" title="Editar diseño">Editar</span>
           </div>
-          <div class="user-summary-meta" style="flex:1; min-width:0;">
-            <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
-              <h3 class="user-summary-name" style="margin:0;">${currentUser.name}</h3>
-              <span class="attendance-badge ${statusBadgeClass}">${statusBadgeLabel}</span>
-              ${isVIP ? '<span class="avatar-vip-badge" style="position:static; display:inline-block;">VIP</span>' : ''}
+          <div class="subm-identity">
+            <div class="subm-name-row">
+              <h3 class="subm-name">${currentUser.name}</h3>
+              <span class="subm-status-tag ${myMember && myMember.isBalanced ? "is-balanced" : ""}">${eqLabel}</span>
             </div>
-            <div style="font-size:0.78rem; color:var(--ink-secondary); margin-top:4px;">
-              ${totalAttendeesConfirmed} confirmados &bull; ${totalCarsActive} autos &bull; ${userPlans.length} plan${userPlans.length === 1 ? '' : 'es'} propuestos
-            </div>
+            ${myBadgesHtml}
           </div>
         </div>
 
-        <!-- Recordatorio Yeti destacado -->
-        <div class="my-summary-stat-tile yeti-reminder-tile">
-          <span class="stat-tile-label">Recordatorio obligatorio</span>
-          <strong class="stat-tile-value">🧊 LLEVAR YETI (no habr&aacute; vasos desechables)</strong>
+        <div class="subm-facts-grid">
+          <div class="subm-fact-cell">
+            <span class="subm-fact-label">Transporte</span>
+            <strong class="subm-fact-val">${transportSummary}</strong>
+          </div>
+          <div class="subm-fact-cell">
+            <span class="subm-fact-label">Estimado</span>
+            <strong class="subm-fact-val">${myTotalEstCost > 0 ? `~$${myTotalEstCost} MXN` : "$0 MXN"}</strong>
+          </div>
         </div>
 
-        <!-- Transporte -->
-        <div class="my-summary-stat-tile">
-          <span class="stat-tile-label">Tu Transporte</span>
-          <strong class="stat-tile-value">${transportSummary}</strong>
-        </div>
-
-        <!-- Gasto equitativo estimado -->
-        <div class="my-summary-stat-tile summary-cost-tile ${costBalanceClass}">
-          <span class="stat-tile-label">Gasto equitativo estimado</span>
-          <strong class="stat-tile-value">Tu parte: ~$${myTotalEstCost} MXN &bull; Promedio grupo: ~$${fairAvgCost} MXN</strong>
-          <span class="summary-cost-balance-note">${costBalanceLabel}</span>
-        </div>
-
-        <!-- Checklist explícito de qué lleva / hace -->
         ${myItemsListHtml}
 
-        <!-- Compartir resumen por WhatsApp -->
-        <div class="summary-integrations-box">
-          <button type="button" class="btn-integration-secondary btn-whatsapp-share" style="width:100%;" onclick="shareMySummaryWhatsApp()">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg>
-            <span>Enviar mi resumen a WhatsApp</span>
-          </button>
+        <div class="subm-section">
+          <div class="subm-section-head"><span>Tu asistencia</span></div>
+          <div class="subm-att-segment">
+            <button type="button" class="subm-att-opt ${currentAtt === 'confirmed' ? 'active' : ''}" onclick="setAttendanceStatus('confirmed')">Voy</button>
+            <button type="button" class="subm-att-opt ${currentAtt === 'seen' ? 'active' : ''}" onclick="setAttendanceStatus('seen')">Visto</button>
+            <button type="button" class="subm-att-opt ${currentAtt === 'pending' ? 'active' : ''}" onclick="setAttendanceStatus('pending')">Pendiente</button>
+            <button type="button" class="subm-att-opt ${currentAtt === 'declined' ? 'active' : ''}" onclick="setAttendanceStatus('declined')">No voy</button>
+          </div>
         </div>
 
-        <!-- Acciones rápidas de confirmación -->
-        <div class="my-summary-action-col" style="width:100%;">
-          <span class="my-summary-action-title">Cambiar tu asistencia:</span>
-          <div class="attendance-toggle-pills" style="width:100%;">
-            <button type="button" class="attend-btn btn-attend-confirmed ${currentAtt === 'confirmed' ? 'active' : ''}" onclick="setAttendanceStatus('confirmed')">Confirmar</button>
-            <button type="button" class="attend-btn btn-attend-seen ${currentAtt === 'seen' ? 'active' : ''}" onclick="setAttendanceStatus('seen')">Visto</button>
-            <button type="button" class="attend-btn btn-attend-pending ${currentAtt === 'pending' ? 'active' : ''}" onclick="setAttendanceStatus('pending')">Pendiente</button>
-            <button type="button" class="attend-btn btn-attend-declined ${currentAtt === 'declined' ? 'active' : ''}" onclick="setAttendanceStatus('declined')">No voy</button>
-          </div>
-          <button type="button" class="btn btn-secondary btn-sm" style="margin-top:8px; width:100%;" onclick="closeModal('modalUserSummary'); selectUserForCustomization(${currentUser.id})">
-            Personalizar mi personaje
-          </button>
-          <button type="button" class="btn btn-sm btn-logout-subtle" onclick="handleSignOut()">
-            Cerrar sesión
-          </button>
+        <div class="subm-footer-actions">
+          <button type="button" class="subm-foot-btn is-primary" onclick="shareMySummaryWhatsApp()">WhatsApp</button>
+          <button type="button" class="subm-foot-btn" onclick="closeModal('modalUserSummary'); selectUserForCustomization(${currentUser.id})">Personaje</button>
+          <button type="button" class="subm-foot-btn is-muted" onclick="handleSignOut()">Salir</button>
         </div>
       </div>
     `;
@@ -1811,8 +1783,12 @@ function renderSessionHeader() {
     nameEl.textContent = currentUser.name;
     if (authPill) authPill.classList.toggle("is-organizer-session", isOrg);
     if (statusEl) {
-      statusEl.textContent = isOrg ? "✦ Organizador · Mi resumen" : "Ver mi resumen";
-      statusEl.style.display = "block";
+      if (isOrg) {
+        statusEl.innerHTML = `<span class="org-epic-title">&#10022; Organizador</span><span class="org-status-sep" aria-hidden="true">&middot;</span><span class="org-summary-link">Mi resumen</span>`;
+      } else {
+        statusEl.textContent = "Ver mi resumen";
+      }
+      statusEl.style.display = isOrg ? "inline-flex" : "block";
     }
 
     // Anillo estilo "historia" con los colores del fondo del personaje (o celeste lumínico si es Organizador)
@@ -2903,81 +2879,51 @@ function renderMemberQuickModal() {
 
   const isMe = currentUser && (currentUser.email || "").toLowerCase() === (user.email || "").toLowerCase();
   const detail = getMemberDetailedContributions(user);
-  const hue = (user.robot && user.robot.face && user.robot.face.pri && typeof user.robot.face.pri.h === "number")
-    ? user.robot.face.pri.h
-    : 185;
+  const fin = computePosadaFinanceAndTiers();
+  const m = (fin.members || []).find(x => (x.user.email || "").toLowerCase() === (user.email || "").toLowerCase()) || null;
+  const isOrg = Boolean(m && m.isOrganizer);
+  const badges = (m && Array.isArray(m.specialtyBadges)) ? m.specialtyBadges : [];
+  const badgesHtml = badges.length > 0
+    ? `<div class="subm-badges-row">${badges.map(b => `<span class="specialty-badge is-sp-${b.key}">${b.label}</span>`).join("")}</div>`
+    : "";
 
-  const attMap = {
-    confirmed: { label: "Confirmado", cls: "status-confirmed" },
-    seen: { label: "Visto", cls: "status-seen" },
-    pending: { label: "Pendiente", cls: "status-pending" },
-    declined: { label: "No voy", cls: "status-declined" }
-  };
-  const attInfo = attMap[user.attendance] || attMap.pending;
-  const costRatio = detail.fairAvgCost > 0
-    ? Math.min(100, Math.round((detail.myTotalCost / Math.max(detail.fairAvgCost * 1.4, detail.myTotalCost, 1)) * 100))
-    : 0;
-
-  const cardsHtml = detail.items.length > 0
-    ? `<div class="spotlight-items-grid">
-        ${detail.items.map(it => {
-          const companionsHtml = it.companions.length > 0
-            ? `<div class="spotlight-shared-row">
-                <div class="spotlight-mini-avatars">
-                  ${it.companions.slice(0, 4).map(c =>
-                    c.robot
-                      ? `<span class="spotlight-mini-bot" title="Compartido con ${c.name}">${renderRobotSVG(c.robot, null, null, true)}</span>`
-                      : `<span class="spotlight-mini-initial" title="Compartido con ${c.name}">${(c.name || "?").slice(0, 1).toUpperCase()}</span>`
-                  ).join("")}
+  const itemsListHtml = detail.items.length > 0
+    ? `
+      <div class="subm-section">
+        <div class="subm-section-head">
+          <span>Qué lleva (${detail.items.length})</span>
+        </div>
+        <div class="subm-flat-list">
+          ${detail.items.map(it => {
+            const subBits = [it.context, it.companions.length > 0 ? `Con ${it.companions.map(c => c.name).join(", ")}` : ""].filter(Boolean).join(" · ");
+            const costTxt = it.myShareCost > 0 ? `~$${it.myShareCost}` : "Sin costo";
+            return `
+              <div class="subm-flat-row">
+                <div class="subm-flat-left">
+                  <span class="subm-flat-title">${it.name}</span>
+                  ${subBits ? `<span class="subm-flat-sub">${subBits}</span>` : ""}
                 </div>
-                <span class="spotlight-shared-text">Con ${it.companions.map(c => c.name).join(", ")}</span>
-              </div>`
-            : `<span class="spotlight-solo-tag">Aporte individual</span>`;
-          return `
-            <div class="spotlight-item-card is-${it.kind}">
-              <div class="spotlight-item-icon">${getItemVisualIconSvg(it.name, it.kind)}</div>
-              <div class="spotlight-item-body">
-                <div class="spotlight-item-top">
-                  <span class="spotlight-item-cat">${it.kindLabel}</span>
-                  <span class="spotlight-item-cost">~$${it.myShareCost} MXN</span>
-                </div>
-                <strong class="spotlight-item-name">${it.name}</strong>
-                <span class="spotlight-item-context">${it.context}${it.qtyHint ? ` &bull; ${it.qtyHint}` : ""}</span>
-                <div class="spotlight-item-foot">${companionsHtml}</div>
+                <span class="subm-flat-right ${costTxt === "Sin costo" ? "is-free" : ""}">${costTxt}</span>
               </div>
-            </div>
-          `;
-        }).join("")}
-      </div>`
-    : `<div class="spotlight-empty-visual">
-        <div class="spotlight-empty-icon">
-          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+            `;
+          }).join("")}
         </div>
-        <div>
-          <strong>${user.name} aún no aparta insumos</strong>
-          <p>Puede elegir comida, dinámicas o básicos pulsando <em>&ldquo;Yo lo llevo&rdquo;</em>.</p>
-        </div>
-      </div>`;
+      </div>
+    `
+    : `<div class="subm-empty"><span>${user.name} aún no aparta insumos.</span></div>`;
 
   body.innerHTML = `
-    <div class="equity-spotlight modal-spotlight-wrap" style="--spotlight-hue:${Math.round(hue)}; margin-top:0; border:none; box-shadow:none; padding:4px 0 0;">
-      <div class="spotlight-header">
-        <div class="spotlight-identity">
-          <div class="spotlight-avatar-lg">${renderRobotSVG(user.robot, null, null, true)}</div>
-          <div class="spotlight-id-meta">
-            <div class="spotlight-name-row">
-              <h3 class="spotlight-name">${user.name}${isMe ? " (Tú)" : ""}</h3>
-              <span class="attendance-badge ${attInfo.cls}">${attInfo.label}</span>
-              ${detail.isVIP ? '<span class="avatar-vip-badge" style="position:static; display:inline-block;">VIP</span>' : ""}
-            </div>
-            <div class="spotlight-sub-pills">
-              <span class="spotlight-meta-chip">${detail.transport}</span>
-              <span class="spotlight-meta-chip is-cost">Gasto: <strong>~$${detail.myTotalCost} MXN</strong> (prom. ~$${detail.fairAvgCost})</span>
-            </div>
-            <div class="spotlight-cost-bar">
-              <div class="spotlight-cost-fill" style="width:${costRatio}%;"></div>
-            </div>
+    <div class="subm-clean-shell">
+      <div class="subm-header is-with-nav">
+        <div class="subm-avatar-btn ${isOrg ? "is-organizer-avatar" : (m && m.isBalanced ? "is-balanced-avatar" : "")}">
+          ${renderRobotSVG(user.robot, null, null, true)}
+        </div>
+        <div class="subm-identity">
+          <div class="subm-name-row">
+            <h3 class="subm-name">${user.name}${isMe ? " (Tú)" : ""}</h3>
+            <span class="subm-status-tag ${m && m.isBalanced ? "is-balanced" : ""}">${m ? m.tierLabel : "Por confirmar"}</span>
           </div>
+          ${badgesHtml}
         </div>
         <div class="spotlight-controls">
           <button type="button" class="spotlight-nav-btn" onclick="stepMemberSummaryModal(-1)" title="Anterior" aria-label="Anterior">&lsaquo;</button>
@@ -2986,21 +2932,25 @@ function renderMemberQuickModal() {
         </div>
       </div>
 
-      ${isMe ? `
-        <div class="modal-member-self-actions">
-          <button type="button" class="btn btn-pusio btn-sm" onclick="closeModal('modalMemberQuickSummary'); selectUserForCustomization(${user.id})">Personalizar mi personaje</button>
-          <button type="button" class="btn btn-secondary btn-sm" onclick="closeModal('modalMemberQuickSummary'); openModal('modalUserSummary')">Mi resumen / WhatsApp</button>
+      <div class="subm-facts-grid">
+        <div class="subm-fact-cell">
+          <span class="subm-fact-label">Transporte</span>
+          <strong class="subm-fact-val">${detail.transport}</strong>
         </div>
-      ` : ""}
-
-      <div class="spotlight-summary-strip">
-        <span class="spot-cat-pill is-food"><strong>${detail.counts.food}</strong> Comida</span>
-        <span class="spot-cat-pill is-activity"><strong>${detail.counts.activity}</strong> Juegos</span>
-        <span class="spot-cat-pill is-additional"><strong>${detail.counts.additional}</strong> Básicos</span>
-        <span class="spot-yeti-note">Yeti obligatorio</span>
+        <div class="subm-fact-cell">
+          <span class="subm-fact-label">Estimado</span>
+          <strong class="subm-fact-val">${detail.myTotalCost > 0 ? `~$${detail.myTotalCost} MXN` : "$0 MXN"}</strong>
+        </div>
       </div>
 
-      ${cardsHtml}
+      ${itemsListHtml}
+
+      ${isMe ? `
+        <div class="subm-footer-actions">
+          <button type="button" class="subm-foot-btn is-primary" onclick="closeModal('modalMemberQuickSummary'); selectUserForCustomization(${user.id})">Personaje</button>
+          <button type="button" class="subm-foot-btn" onclick="closeModal('modalMemberQuickSummary'); openModal('modalUserSummary')">Mi resumen</button>
+        </div>
+      ` : ""}
     </div>
   `;
 }
@@ -4998,58 +4948,52 @@ function openCarDetailModal(carId) {
   }
 
   let passengersListHtml = `
-    <div class="car-passenger-item car-passenger-driver">
-      <div>
-        <strong style="color:var(--ink);">${car.driver}</strong>
-        <span style="font-size:0.75rem; color:var(--ink-secondary); display:block;">Conductor VIP &bull; ${car.driverEmail}</span>
+    <div class="subm-flat-row">
+      <div class="subm-flat-left">
+        <span class="subm-flat-title">${car.driver}</span>
+        <span class="subm-flat-sub">Piloto</span>
       </div>
-      <span class="avatar-vip-badge" style="position:static;">VIP</span>
+      <span class="specialty-badge is-sp-driver">Piloto</span>
     </div>
   `;
 
   if (passengers.length === 0) {
     passengersListHtml += `
-      <div style="font-size:0.8rem; color:var(--ink-muted); padding:10px; text-align:center; border:1px dashed var(--border); border-radius:var(--radius-sm);">
-        Aún no hay pasajeros registrados en este auto.
+      <div class="subm-flat-row">
+        <span class="subm-flat-sub">Aún no hay pasajeros registrados.</span>
       </div>
     `;
   } else {
     passengers.forEach(p => {
       const isThisMe = currentUser && p.email && p.email.toLowerCase() === currentUser.email.toLowerCase();
       passengersListHtml += `
-        <div class="car-passenger-item">
-          <div>
-            <strong>${p.name}${isThisMe ? ' (Tú)' : ''}</strong>
-            <span style="font-size:0.72rem; color:var(--ink-muted); display:block;">Pasajero confirmado</span>
+        <div class="subm-flat-row">
+          <div class="subm-flat-left">
+            <span class="subm-flat-title">${p.name}${isThisMe ? " (Tú)" : ""}</span>
+            <span class="subm-flat-sub">Pasajero</span>
           </div>
-          ${isThisMe ? `<button type="button" class="btn btn-secondary btn-sm" onclick="leaveCar(${car.id})">Bajarme</button>` : ''}
+          ${isThisMe ? `<button type="button" class="subm-inline-link" onclick="leaveCar(${car.id})">Bajarme</button>` : `<span class="subm-flat-right is-free">Confirmado</span>`}
         </div>
       `;
     });
   }
 
-  // Menú desplegable para unirse al viaje si hay espacio libre
   let joinDropdownHtml = "";
   if (freePassengerSeats > 0 && !isMine) {
-    // Lista de candidatos: participantes que no sean el conductor de este auto ni pasajeros actuales de él
     const existingEmails = new Set(passengers.map(p => (p.email || "").toLowerCase()));
     existingEmails.add(car.driverEmail.toLowerCase());
-
     const availableAttendees = attendeesList.filter(u => !existingEmails.has(u.email.toLowerCase()));
-
     const optionsHtml = availableAttendees.map(u => {
       const isSelected = currentUser && currentUser.email.toLowerCase() === u.email.toLowerCase();
-      return `<option value="${u.id}" ${isSelected ? 'selected' : ''}>${u.name} (${u.email})</option>`;
+      return `<option value="${u.id}" ${isSelected ? "selected" : ""}>${u.name}</option>`;
     }).join("");
 
     joinDropdownHtml = `
-      <div class="car-join-select-box">
-        <label for="selectJoinCarAttendee">Elegir quién se suma a este auto (${freePassengerSeats} disponible${freePassengerSeats > 1 ? 's' : ''}):</label>
+      <div class="subm-section">
+        <div class="subm-section-head"><span>Sumarse al viaje (${freePassengerSeats} libre${freePassengerSeats === 1 ? "" : "s"})</span></div>
         <div class="car-join-row">
-          <select id="selectJoinCarAttendee" class="car-join-select">
-            ${optionsHtml}
-          </select>
-          <button type="button" class="btn btn-pusio btn-sm" onclick="joinCarSelectedPerson(${car.id})">Unirse al viaje</button>
+          <select id="selectJoinCarAttendee" class="car-join-select">${optionsHtml}</select>
+          <button type="button" class="subm-foot-btn is-primary" style="flex:0 0 auto;" onclick="joinCarSelectedPerson(${car.id})">Unirse</button>
         </div>
       </div>
     `;
@@ -5057,51 +5001,33 @@ function openCarDetailModal(carId) {
 
   const detailBody = document.getElementById("carDetailBody");
   detailBody.innerHTML = `
-    <div class="car-detail-info-block">
-      <div class="car-detail-route-row">
-        <span>Punto de partida:</span>
-        <strong style="color:var(--ink);">${car.zone} (Mérida)</strong>
-      </div>
-      <div class="car-detail-route-row">
-        <span>Hora de salida:</span>
-        <strong style="color:var(--ink);">${car.time || 'Por definir'}</strong>
-      </div>
-      <div class="car-detail-route-row">
-        <span>Capacidad y estado:</span>
-        <strong style="color:${vibeStatusColor};">${vibeStatusText}</strong>
-      </div>
-      <div style="display:flex; align-items:center; gap:8px; margin-top:8px;">
-        <span style="font-size:0.75rem; color:var(--ink-secondary);">Ocupación:</span>
-        <div class="car-seats-dots" style="margin:0;">
-          ${dotsHtml}
+    <div class="subm-clean-shell">
+      <div class="subm-facts-grid">
+        <div class="subm-fact-cell">
+          <span class="subm-fact-label">Salida</span>
+          <strong class="subm-fact-val">${car.zone} &middot; ${car.time || "Por definir"}</strong>
+        </div>
+        <div class="subm-fact-cell">
+          <span class="subm-fact-label">Lugares</span>
+          <strong class="subm-fact-val">${freePassengerSeats > 0 ? `${freePassengerSeats} libre${freePassengerSeats === 1 ? "" : "s"}` : "Completo"}</strong>
         </div>
       </div>
-    </div>
 
-    <h4 class="car-passengers-title">Quiénes viajan en este auto</h4>
-    <div class="car-passengers-list">
-      ${passengersListHtml}
-    </div>
+      <div class="subm-section">
+        <div class="subm-section-head">
+          <span>Ocupantes (${takenPassengerSeats + 1}/${totalSeats + 1})</span>
+          <div class="car-seats-dots" style="margin:0;">${dotsHtml}</div>
+        </div>
+        <div class="subm-flat-list">${passengersListHtml}</div>
+      </div>
 
-    <div class="car-action-buttons" style="display:flex; flex-direction:column; gap:8px;">
-      ${
-        (isMine || isAdminUser())
-          ? `<button type="button" class="btn btn-pusio" style="width:100%;" onclick="openEditCarModal(${car.id})">Editar modelo, zona u horario</button>`
-          : ""
-      }
-      ${
-        isMine
-          ? `<button type="button" class="btn btn-secondary" style="width:100%; border-color:var(--berry); color:var(--berry);" onclick="retireCar(${car.id})">Quitar mi auto</button>`
-          : (
-              amIPassenger
-                ? `<button type="button" class="btn btn-secondary" style="width:100%;" onclick="leaveCar(${car.id})">Bajarme de este auto</button>`
-                : (
-                    freePassengerSeats > 0
-                      ? joinDropdownHtml
-                      : `<button type="button" class="btn btn-secondary" style="width:100%;" disabled>Auto lleno (sin lugares disponibles)</button>`
-                  )
-            )
-      }
+      ${!isMine && !amIPassenger && freePassengerSeats > 0 ? joinDropdownHtml : ""}
+
+      <div class="subm-footer-actions">
+        ${(isMine || isAdminUser()) ? `<button type="button" class="subm-foot-btn is-primary" onclick="openEditCarModal(${car.id})">Editar auto</button>` : ""}
+        ${isMine ? `<button type="button" class="subm-foot-btn is-danger" onclick="retireCar(${car.id})">Quitar auto</button>` : ""}
+        ${!isMine && amIPassenger ? `<button type="button" class="subm-foot-btn" onclick="leaveCar(${car.id})">Bajarme</button>` : ""}
+      </div>
     </div>
   `;
 
@@ -6243,37 +6169,88 @@ function deleteExpenseRecord(expId) {
   showToast("Gasto eliminado");
 }
 
-function inferMemberSpecialtyBadges(m) {
-  const badges = [];
-  const pushUnique = (key, label) => {
-    if (!badges.some(b => b.key === key)) badges.push({ key, label });
+const UNIQUE_TITLE_POOLS = {
+  organizer: ["✦ Organizador"],
+  host:      ["Anfitrión de Chelem"],
+  driver:    ["Capitán de Ruta", "Piloto Oficial", "Guía de Caravana", "Navegante"],
+  chef:      ["Maestro Parrillero", "Chef de Playa", "Curador del Menú", "Sazón Oficial", "Guardia del Carbón"],
+  drinks:    ["Bartender Oficial", "Señor del Hielo", "Alquimista de Barra", "Guardián de Hieleras"],
+  sound:     ["Arquitecto Sonoro", "Curador Musical", "Ingeniero de Audio"],
+  games:     ["Estratega de Mesa", "Maestro de Retos", "Director de Torneo", "Árbitro del Caos"],
+  basics:    ["Pilar Logístico", "Guardián de Básicos", "Salvavidas del Grupo", "Soporte Esencial"],
+  voice:     ["Voz Decisiva", "Impulsor de Ideas", "Votante Estrella", "Brújula del Plan"],
+  confirmed: ["Primera Fila", "Listo pa' la Playa", "Espíritu Playero", "Energía Chelem", "Modo Vacaciones", "Presencia Confirmada"],
+  pending:   ["En Suspenso", "Invitado Misterioso", "Por Desbloquear", "Señal en Camino", "Próximo a Sumarse", "Reserva Abierta", "Confirmación Pendiente", "En Espera"]
+};
+
+function getMemberTitleCandidates(m) {
+  const candidates = [];
+  const addPool = (key) => {
+    const pool = UNIQUE_TITLE_POOLS[key] || [];
+    pool.forEach(label => candidates.push({ key, label }));
   };
 
-  if (m.isOrganizer) pushUnique("organizer", "✦ Organizador");
-  if (m.isHost) pushUnique("host", "Anfitrión");
-  if (m.isDriver) pushUnique("driver", "Piloto");
+  if (m.isOrganizer) { addPool("organizer"); return candidates; }
+  if (m.isHost) { addPool("host"); return candidates; }
+
+  const att = m.user.attendance || "pending";
+  if (att === "declined") {
+    return [{ key: "voice", label: "Ausente en Esta" }];
+  }
+
+  if (m.isDriver) addPool("driver");
 
   const joined = (m.claimedNames || []).join(" ").toLowerCase();
-  if (/carne|arrachera|asador|parrilla|carb[oó]n|taco|hamburguesa|pizza|ceviche|pollo|salchicha|comida|salsa|queso|tortilla|pan|postre|verdura/.test(joined)) {
-    pushUnique("chef", "Parrilla & Cocina");
-  }
-  if (/hielo|refresco|coca|soda|cerveza|chela|alcohol|ron|tequila|mezcal|vodka|agua|bebida|hielera|lim[oó]n/.test(joined)) {
-    pushUnique("drinks", "Barra & Hielos");
-  }
-  if (/\bdj\b|controlador|bocina|sonido|audio|cable|playlist|m[uú]sica|micr[oó]fono|proyector|luces/.test(joined)) {
-    pushUnique("sound", "Sonido & DJ");
-  }
-  if ((m.boardGamesCount || 0) > 0 || /juego|nintendo|switch|consola|control|cartas|baraja|torneo|reto|din[aá]mica|smash|mario/.test(joined)) {
-    pushUnique("games", "Juegos & Ambiente");
-  }
-  if ((m.basicsCount || 0) > 0 || /plato|cubierto|servilleta|basura|botana|papa|totopo/.test(joined)) {
-    pushUnique("basics", "Esenciales");
-  }
-  if ((m.proposalsCount > 0 || m.votesCastCount >= 3) && badges.length < 2) {
-    pushUnique("voice", "Voz del Plan");
-  }
+  const hasSound = /\bdj\b|controlador|bocina|sonido|audio|cable|playlist|m[uú]sica|micr[oó]fono|proyector|luces/.test(joined);
+  const hasChef = /carne|arrachera|asador|parrilla|carb[oó]n|taco|hamburguesa|pizza|ceviche|pollo|salchicha|comida|salsa|queso|tortilla|pan|postre|verdura/.test(joined);
+  const hasDrinks = /hielo|refresco|coca|soda|cerveza|chela|alcohol|ron|tequila|mezcal|vodka|agua|bebida|hielera|lim[oó]n/.test(joined);
+  const hasGames = (m.boardGamesCount || 0) > 0 || /juego|nintendo|switch|consola|control|cartas|baraja|torneo|reto|din[aá]mica|smash|mario/.test(joined);
+  const hasBasics = (m.basicsCount || 0) > 0 || /plato|cubierto|servilleta|basura|botana|papa|totopo/.test(joined);
 
-  return badges.slice(0, 3);
+  if (hasSound) addPool("sound");
+  if (hasChef) addPool("chef");
+  if (hasDrinks) addPool("drinks");
+  if (hasGames) addPool("games");
+  if (hasBasics) addPool("basics");
+  if (m.proposalsCount > 0 || m.votesCastCount > 0) addPool("voice");
+
+  if (att === "confirmed" || att === "seen") {
+    addPool("confirmed");
+    addPool("voice");
+  } else {
+    addPool("pending");
+    addPool("confirmed");
+  }
+  return candidates;
+}
+
+function assignUniqueMemberTitles(membersList) {
+  const used = new Set();
+
+  // Ordenar por especificidad de aporte para asignar primero los títulos más exactos
+  const priorityOrder = [...membersList].sort((a, b) => {
+    const scoreOf = (x) =>
+      (x.isOrganizer ? 1000 : 0) +
+      (x.isHost ? 900 : 0) +
+      (x.isDriver ? 500 : 0) +
+      ((x.itemsCount || 0) * 40) +
+      ((x.proposalsCount || 0) * 20) +
+      ((x.votesCastCount || 0) * 5) +
+      (x.user.attendance === "confirmed" ? 10 : 0);
+    const diff = scoreOf(b) - scoreOf(a);
+    return diff !== 0 ? diff : (a.user.name || "").localeCompare(b.user.name || "");
+  });
+
+  priorityOrder.forEach((m, idx) => {
+    const candidates = getMemberTitleCandidates(m);
+    let chosen = candidates.find(c => !used.has(c.label));
+    if (!chosen) {
+      chosen = { key: "voice", label: `Miembro #${idx + 1}` };
+    }
+    used.add(chosen.label);
+    m.uniqueTitle = chosen;
+    m.specialtyBadges = [chosen];
+  });
 }
 
 function computePosadaFinanceAndTiers() {
@@ -6435,7 +6412,6 @@ function computePosadaFinanceAndTiers() {
   const list = Object.values(memberMetrics).map(m => {
     const effectiveSpend = hasRealExpenses ? m.communityPaid : m.estimatedCost;
     const balance = m.user.attendance === "declined" ? 0 : (effectiveSpend - referenceShare);
-    const specialtyBadges = inferMemberSpecialtyBadges(m);
     const structuralFull = m.isHost || m.isDriver || m.isOrganizer;
     const rawUnits = m.itemsCount + (m.communityPaid > 0 ? 1 : 0);
     const effectiveUnits = structuralFull ? fairItemsTarget : Math.min(fairItemsTarget, rawUnits);
@@ -6447,12 +6423,15 @@ function computePosadaFinanceAndTiers() {
       ...m,
       effectiveSpend,
       balance,
-      specialtyBadges,
+      specialtyBadges: [],
       effectiveUnits,
       balancePct,
       score: balancePct // compatibilidad con vistas existentes
     };
   });
+
+  // Asignar un título ÚNICO a cada integrante según sus decisiones y aportes
+  assignUniqueMemberTitles(list);
 
   // Estados horizontales de equilibrio (sin jerarquía vertical ni etiquetas que hagan sentir menos)
   list.forEach(m => {
