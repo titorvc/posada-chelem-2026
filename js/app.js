@@ -1784,7 +1784,7 @@ function renderSessionHeader() {
     if (authPill) authPill.classList.toggle("is-organizer-session", isOrg);
     if (statusEl) {
       if (isOrg) {
-        statusEl.innerHTML = `<span class="org-epic-title">&#10022; Organizador</span><span class="org-status-sep" aria-hidden="true">&middot;</span><span class="org-summary-link">Mi resumen</span>`;
+        statusEl.innerHTML = `<span class="org-epic-title">Organizador</span><span class="org-status-sep" aria-hidden="true">&middot;</span><span class="org-summary-link">Mi resumen</span>`;
       } else {
         statusEl.textContent = "Ver mi resumen";
       }
@@ -2199,7 +2199,7 @@ function renderSummaryPanel() {
             : `${m.effectiveUnits}/${fairTarget} meta`);
 
       const tierTagHtml = isOrg
-        ? `<span class="epic-card-tier-tag is-organizer-tag"><i class="tier-dot is-organizer-dot"></i>&#10022; ${m.tierLabel}</span>`
+        ? `<span class="epic-card-tier-tag is-organizer-tag"><i class="tier-dot is-organizer-dot"></i>${m.tierLabel}</span>`
         : `<span class="epic-card-tier-tag" style="color:${tierColor};"><i class="tier-dot" style="background:${tierColor};"></i>${m.tierLabel}</span>`;
 
       btn.innerHTML = `
@@ -6170,8 +6170,8 @@ function deleteExpenseRecord(expId) {
 }
 
 const UNIQUE_TITLE_POOLS = {
-  organizer: ["✦ Organizador"],
-  host:      ["Anfitrión de Chelem"],
+  organizer: ["Organizador"],
+  host:      ["Anfitrión"],
   driver:    ["Capitán de Ruta", "Piloto Oficial", "Guía de Caravana", "Navegante"],
   chef:      ["Maestro Parrillero", "Chef de Playa", "Curador del Menú", "Sazón Oficial", "Guardia del Carbón"],
   drinks:    ["Bartender Oficial", "Señor del Hielo", "Alquimista de Barra", "Guardián de Hieleras"],
@@ -6572,7 +6572,7 @@ function renderExpensesSection() {
           <div class="expense-rank-left">
             <span class="expense-rank-pos">#${idx + 1}</span>
             <div>
-              <div class="expense-rank-name">${m.user.name}${m.isOrganizer ? ' <span class="organizer-micro-tag">&#10022; Organizador</span>' : ""}${m.isDriver ? " (VIP)" : ""}</div>
+              <div class="expense-rank-name">${m.user.name}${m.isOrganizer ? ' <span class="organizer-micro-tag">Organizador</span>' : ""}${m.isDriver ? " (VIP)" : ""}</div>
               <div class="expense-rank-sub">${spendLabel}</div>
             </div>
           </div>
@@ -6760,7 +6760,7 @@ function renderVisualSummarySection() {
     const balText = bal > 20 ? `+$${bal} a favor` : (bal < -20 ? `-$${Math.abs(bal)} por cubrir` : "Al día");
 
     chartsWrap.innerHTML =
-      buildSvgDonutChart(coveragePct, `${coveragePct}%`, "Cobertura de Cuota", isOrg ? "✦ Organizador" : m.tierLabel, tierColor) +
+      buildSvgDonutChart(coveragePct, `${coveragePct}%`, "Cobertura de Cuota", isOrg ? "Organizador" : m.tierLabel, tierColor) +
       buildSvgBarChart("Comparativa MXN", [
         { label: m.user.name.slice(0, 11), value: m.effectiveSpend, displayValue: `$${m.effectiveSpend}`, color: tierColor },
         { label: "Cuota justa", value: fin.referenceShare, displayValue: `$${fin.referenceShare}`, color: "#008F7A" },
@@ -6774,7 +6774,7 @@ function renderVisualSummarySection() {
           <h3 style="font-family:var(--font-serif); font-size:1.45rem; font-weight:400;">${m.user.name}</h3>
         </div>
         ${isOrg
-          ? `<span class="tier-pill tier-organizer"><i class="tier-dot"></i>&#10022; Organizador</span>`
+          ? `<span class="tier-pill tier-organizer"><i class="tier-dot"></i>Organizador</span>`
           : `<span class="tier-pill tier-${m.tierKey}"><i class="tier-dot"></i>${m.tierLabel}</span>`}
       </div>
       <div class="expense-rank-sub" style="font-size:0.78rem; color:var(--ink-secondary);">
@@ -6985,7 +6985,7 @@ function exportVisualSummaryPng() {
 
     ctx.fillStyle = isOrg ? "#0284C7" : "#8E939E";
     ctx.font = "600 11px monospace";
-    ctx.fillText(isOrg ? "POSADA CHELEM 2026 • ✦ ORGANIZADOR" : "POSADA CHELEM 2026 • TARJETA PERSONAL", 46, 56);
+    ctx.fillText(isOrg ? "POSADA CHELEM 2026 • ORGANIZADOR" : "POSADA CHELEM 2026 • TARJETA PERSONAL", 46, 56);
 
     ctx.fillStyle = "#111214";
     ctx.font = "700 28px Georgia, serif";
@@ -7003,7 +7003,7 @@ function exportVisualSummaryPng() {
       ctx.fillStyle = "#0284C7";
       ctx.font = "700 11.5px monospace";
       ctx.textAlign = "center";
-      ctx.fillText("✦ ORGANIZADOR", W - 116, 76);
+      ctx.fillText("ORGANIZADOR", W - 116, 76);
       ctx.textAlign = "left";
     } else {
       ctx.fillStyle = color;
