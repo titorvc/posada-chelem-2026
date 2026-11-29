@@ -1723,7 +1723,7 @@ function renderMySummary() {
 
     return `
       <div class="subm-clean-shell">
-        <div class="subm-aura-hero ${isOrg ? "is-organizer-hero" : ""}" style="--aura-color:${aura.hex}; --aura-rgb:${aura.rgb}; --aura-intensity:${intensity};">
+        <div class="subm-aura-hero ${isOrg ? "is-organizer-hero" : ""}" style="--aura-color:${aura.hex}; --aura-text:${aura.textHex || aura.hex}; --aura-rgb:${aura.rgb}; --aura-intensity:${intensity};">
           <div class="subm-header">
             ${buildAuraRingAvatarHtml(currentUser, pct, aura.hex, `onclick="closeModal('modalUserSummary'); selectUserForCustomization(${currentUser.id})" title="Editar personaje"`)}
             <div class="subm-identity">
@@ -2193,6 +2193,7 @@ function renderSummaryPanel() {
       btn.type = "button";
       btn.className = `epic-member-card has-dynamic-aura is-${m.tierKey} ${isBalanced ? "is-balanced-glow" : ""} ${isOrg ? "is-organizer" : ""} ${isMe ? "is-me" : ""}`;
       btn.style.setProperty("--aura-color", aura.hex);
+      btn.style.setProperty("--aura-text", aura.textHex || aura.hex);
       btn.style.setProperty("--aura-rgb", aura.rgb);
       btn.style.setProperty("--aura-intensity", String(intensity));
       btn.title = `${person.name} • ${m.tierLabel} (${barPct}%). Clic para ver perfil o elegir tu color.`;
@@ -2930,7 +2931,7 @@ function renderMemberQuickModal() {
 
   body.innerHTML = `
     <div class="subm-clean-shell">
-      <div class="subm-aura-hero ${isOrg ? "is-organizer-hero" : ""}" style="--aura-color:${aura.hex}; --aura-rgb:${aura.rgb}; --aura-intensity:${intensity};">
+      <div class="subm-aura-hero ${isOrg ? "is-organizer-hero" : ""}" style="--aura-color:${aura.hex}; --aura-text:${aura.textHex || aura.hex}; --aura-rgb:${aura.rgb}; --aura-intensity:${intensity};">
         <div class="subm-header is-with-nav">
           ${buildAuraRingAvatarHtml(user, pct, aura.hex)}
           <div class="subm-identity">
@@ -6191,6 +6192,7 @@ function deleteExpenseRecord(expId) {
 }
 
 const USER_AURA_PALETTE = [
+  { hex: "#D4A017", rgb: "212, 160, 23",  name: "Dorado Brillante" },
   { hex: "#0EA5E9", rgb: "14, 165, 233",  name: "Celeste" },
   { hex: "#10B981", rgb: "16, 185, 129",  name: "Esmeralda" },
   { hex: "#F59E0B", rgb: "245, 158, 11",  name: "Ámbar" },
@@ -6203,39 +6205,53 @@ const USER_AURA_PALETTE = [
   { hex: "#D946EF", rgb: "217, 70, 239",  name: "Orquídea" },
   { hex: "#2563EB", rgb: "37, 99, 235",   name: "Zafiro" },
   { hex: "#E11D48", rgb: "225, 29, 72",   name: "Carmín" },
-  { hex: "#0D9488", rgb: "13, 148, 136",  name: "Jade" },
-  { hex: "#CA8A04", rgb: "202, 138, 4",   name: "Ocre" }
+  { hex: "#0D9488", rgb: "13, 148, 136",  name: "Jade" }
 ];
 
+function parseHexColorToAura(rawHex, fallbackName = "Personalizado") {
+  const m = String(rawHex || "").trim().match(/^#?([0-9a-fA-F]{6})$/);
+  if (!m) return null;
+  const hex = `#${m[1].toUpperCase()}`;
+  const r = parseInt(m[1].slice(0, 2), 16);
+  const g = parseInt(m[1].slice(2, 4), 16);
+  const b = parseInt(m[1].slice(4, 6), 16);
+  const luminance = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+  // Si el usuario elige blanco brillante / tono muy claro, mantener texto legible en platino oscuro
+  const textHex = luminance > 0.78 ? "#52525B" : hex;
+  const preset = USER_AURA_PALETTE.find(c => c.hex.toUpperCase() === hex);
+  return { hex, rgb: `${r}, ${g}, ${b}`, textHex, name: preset ? preset.name : fallbackName };
+}
+
 function getUserAuraColor(user) {
-  if (!user) return USER_AURA_PALETTE[0];
+  if (!user) return parseHexColorToAura(USER_AURA_PALETTE[0].hex);
   if (user.auraColor) {
-    const found = USER_AURA_PALETTE.find(c => c.hex.toLowerCase() === String(user.auraColor).toLowerCase());
-    if (found) return found;
+    const parsed = parseHexColorToAura(user.auraColor);
+    if (parsed) return parsed;
   }
-  if (isOrganizerEmail(user.email)) return USER_AURA_PALETTE[0];
+  if (isOrganizerEmail(user.email)) return parseHexColorToAura(USER_AURA_PALETTE[0].hex);
   const nonOrgUsers = (attendeesList || []).filter(u => !isOrganizerEmail(u.email));
   const idx = nonOrgUsers.findIndex(u =>
     (u.email && user.email && u.email.toLowerCase() === user.email.toLowerCase()) ||
     String(u.id) === String(user.id)
   );
   const nonOrgIdx = idx >= 0 ? (idx % (USER_AURA_PALETTE.length - 1)) + 1 : 1;
-  return USER_AURA_PALETTE[nonOrgIdx] || USER_AURA_PALETTE[1];
+  const base = USER_AURA_PALETTE[nonOrgIdx] || USER_AURA_PALETTE[1];
+  return parseHexColorToAura(base.hex, base.name);
 }
 
 function setUserAuraColor(hex) {
   if (!requireAuth()) return;
-  const valid = USER_AURA_PALETTE.find(c => c.hex.toLowerCase() === String(hex).toLowerCase());
-  if (!valid) return;
-  currentUser.auraColor = valid.hex;
+  const parsed = parseHexColorToAura(hex);
+  if (!parsed) return;
+  currentUser.auraColor = parsed.hex;
   const target = (attendeesList || []).find(u => (u.email || "").toLowerCase() === currentUser.email.toLowerCase());
-  if (target) target.auraColor = valid.hex;
+  if (target) target.auraColor = parsed.hex;
   saveState();
   renderAll();
   if (modalMemberSummaryEmail && modalMemberSummaryEmail === currentUser.email.toLowerCase()) {
     renderMemberQuickModal();
   }
-  showToast(`Color de aura: ${valid.name}`);
+  showToast(`Color de aura: ${parsed.name === "Personalizado" ? parsed.hex : parsed.name}`);
 }
 
 function buildAuraRingAvatarHtml(user, pct, auraHex, onClickAttr = "") {
@@ -6259,14 +6275,31 @@ function buildAuraRingAvatarHtml(user, pct, auraHex, onClickAttr = "") {
 }
 
 function buildAuraColorPickerHtml(activeHex) {
+  const safeHex = /^#[0-9a-fA-F]{6}$/.test(activeHex || "") ? activeHex.toUpperCase() : "#D4A017";
+  const quickPresets = [
+    { hex: "#D4A017", name: "Dorado Brillante" },
+    { hex: "#F8FAFC", name: "Blanco Brillante" },
+    { hex: "#0EA5E9", name: "Celeste" },
+    { hex: "#10B981", name: "Esmeralda" },
+    { hex: "#6366F1", name: "Índigo" },
+    { hex: "#F43F5E", name: "Coral" },
+    { hex: "#8B5CF6", name: "Violeta" }
+  ];
   return `
     <div class="aura-color-picker-row">
       <span class="aura-picker-label">Tu color</span>
-      <div class="aura-picker-dots" role="radiogroup" aria-label="Elegir color de aura">
-        ${USER_AURA_PALETTE.map(c => {
-          const isSel = c.hex.toLowerCase() === (activeHex || "").toLowerCase();
-          return `<button type="button" class="aura-color-dot ${isSel ? "is-selected" : ""}" style="--dot-hex:${c.hex};" onclick="setUserAuraColor('${c.hex}')" title="${c.name}" aria-label="${c.name}" aria-checked="${isSel ? "true" : "false"}"></button>`;
-        }).join("")}
+      <div class="aura-picker-controls">
+        <label class="aura-hex-circle-wrap" title="Elegir cualquier color HEX">
+          <input type="color" class="aura-hex-native" value="${safeHex}" onchange="setUserAuraColor(this.value)" aria-label="Selector de color HEX" />
+          <span class="aura-hex-ring" style="--picked-hex:${safeHex};"></span>
+          <span class="aura-hex-code">${safeHex}</span>
+        </label>
+        <div class="aura-picker-dots" role="radiogroup" aria-label="Colores rápidos">
+          ${quickPresets.map(c => {
+            const isSel = c.hex.toUpperCase() === safeHex;
+            return `<button type="button" class="aura-color-dot ${isSel ? "is-selected" : ""}" style="--dot-hex:${c.hex};" onclick="setUserAuraColor('${c.hex}')" title="${c.name}" aria-label="${c.name}" aria-checked="${isSel ? "true" : "false"}"></button>`;
+          }).join("")}
+        </div>
       </div>
     </div>
   `;
