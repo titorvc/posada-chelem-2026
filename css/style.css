@@ -12951,3 +12951,36 @@ body {
   background: #FFFFFF;
   color: var(--ink-secondary);
 }
+
+/* ==========================================================================
+   IDENTIDAD ÚNICA POR PERSONA (COLOR EN TARJETA + NOMBRE + TÍTULO)
+   + FUENTE MODERNA SPACE GROTESK EN ORGANIZADOR
+   ========================================================================== */
+.epic-member-card.has-dynamic-aura .epic-card-name,
+.subm-aura-hero .subm-name {
+  color: var(--aura-color, var(--ink)) !important;
+}
+
+.epic-member-card.has-dynamic-aura .specialty-badge,
+.subm-aura-hero .specialty-badge {
+  background: linear-gradient(135deg, #FFFFFF 0%, rgba(var(--aura-rgb, 14, 165, 233), 0.12) 100%) !important;
+  border-color: rgba(var(--aura-rgb, 14, 165, 233), 0.45) !important;
+  color: var(--aura-color, var(--ink)) !important;
+  box-shadow: 0 2px 10px -3px rgba(var(--aura-rgb, 14, 165, 233), 0.28) !important;
+}
+
+.epic-member-card.has-dynamic-aura .epic-avatar-wrap {
+  background: #FFFFFF;
+  border-radius: 50%;
+  box-shadow: 0 0 0 2px #FFFFFF, 0 0 0 3px rgba(var(--aura-rgb, 14, 165, 233), calc(0.22 + var(--aura-intensity, 0) * 0.58));
+}
+
+/* Fuente moderna Space Grotesk aplicada también al nombre del Organizador */
+.epic-member-card.is-organizer .epic-card-name,
+.subm-aura-hero.is-organizer-hero .subm-name,
+.session-pill.is-organizer-session .session-name {
+  font-family: var(--font-epic) !important;
+  font-style: normal !important;
+  font-weight: 700 !important;
+  letter-spacing: -0.02em !important;
+}

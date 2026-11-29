@@ -6200,7 +6200,11 @@ const USER_AURA_PALETTE = [
   { hex: "#06B6D4", rgb: "6, 182, 212",   name: "Cian" },
   { hex: "#EA580C", rgb: "234, 88, 12",   name: "Terracota" },
   { hex: "#16A34A", rgb: "22, 163, 74",   name: "Salvia" },
-  { hex: "#D946EF", rgb: "217, 70, 239",  name: "Orquídea" }
+  { hex: "#D946EF", rgb: "217, 70, 239",  name: "Orquídea" },
+  { hex: "#2563EB", rgb: "37, 99, 235",   name: "Zafiro" },
+  { hex: "#E11D48", rgb: "225, 29, 72",   name: "Carmín" },
+  { hex: "#0D9488", rgb: "13, 148, 136",  name: "Jade" },
+  { hex: "#CA8A04", rgb: "202, 138, 4",   name: "Ocre" }
 ];
 
 function getUserAuraColor(user) {
@@ -6210,11 +6214,11 @@ function getUserAuraColor(user) {
     if (found) return found;
   }
   if (isOrganizerEmail(user.email)) return USER_AURA_PALETTE[0];
-  const idx = (attendeesList || []).findIndex(u =>
+  const nonOrgUsers = (attendeesList || []).filter(u => !isOrganizerEmail(u.email));
+  const idx = nonOrgUsers.findIndex(u =>
     (u.email && user.email && u.email.toLowerCase() === user.email.toLowerCase()) ||
     String(u.id) === String(user.id)
   );
-  // Evitar repetir el índice 0 (Celeste reservado por defecto al Organizador) salvo que lo elijan manualmente
   const nonOrgIdx = idx >= 0 ? (idx % (USER_AURA_PALETTE.length - 1)) + 1 : 1;
   return USER_AURA_PALETTE[nonOrgIdx] || USER_AURA_PALETTE[1];
 }
