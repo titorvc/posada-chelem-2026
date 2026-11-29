@@ -6572,18 +6572,15 @@ function computePosadaFinanceAndTiers() {
 
     if (isCancelled) return;
 
-    const isConfirmedPlan = c.decisionStatus === "confirmed";
-
+    // Todo lo que no esté descartado cuenta para el progreso y los aportes (propuesto o confirmado)
     (c.items || []).forEach(it => {
       const claimers = getItemClaimers(it);
       const nonEdible = isNonEdibleItem(it);
       const est = nonEdible ? 0 : estimateTotalCostMXNFor13(it);
-      if (isConfirmedPlan) {
-        totalSlots += 1;
-        totalEstimatedConsumables += est;
-        if (claimers.length > 0) filledSlots += 1;
-      }
-      if (claimers.length > 0 && isConfirmedPlan) {
+      totalSlots += 1;
+      totalEstimatedConsumables += est;
+      if (claimers.length > 0) filledSlots += 1;
+      if (claimers.length > 0) {
         const share = est > 0 ? Math.round(est / claimers.length) : 0;
         claimers.forEach(cl => {
           const em = (cl.email || "").toLowerCase();
@@ -6598,14 +6595,14 @@ function computePosadaFinanceAndTiers() {
       }
     });
 
-    // Juegos de mesa (cuentan en progreso real solo si la actividad está elegida)
+    // Juegos de mesa
     (Array.isArray(c.boardGames) ? c.boardGames : []).forEach(bg => {
-      if (isConfirmedPlan) totalSlots += 1;
+      totalSlots += 1;
       (Array.isArray(bg.votes) ? bg.votes : []).forEach(vEm => {
         const k = (vEm || "").toLowerCase();
         if (memberMetrics[k]) memberMetrics[k].votesCastCount += 1;
       });
-      if (bg.ownerEmail && isConfirmedPlan) {
+      if (bg.ownerEmail) {
         filledSlots += 1;
         const em = bg.ownerEmail.toLowerCase();
         if (memberMetrics[em]) {
@@ -7897,22 +7894,36 @@ function renderChronologicalBoard() {
         </span>
       `).join("");
 
+      const renderPendingRow = (p) => {
+        const blk = SCHEDULE_BLOCKS.find(b => b.key === (p.stage || "stage2")) || SCHEDULE_BLOCKS[1];
+        const votes = Array.isArray(p.votes) ? p.votes : [];
+        const hasVoted = Boolean(currentUser && votes.some(v => (v || "").toLowerCase() === currentUser.email.toLowerCase()));
+        return `
+          <div class="itinerary-pending-row">
+            <button type="button" class="itinerary-pending-main" onclick="openPlanDetailDrawer(${p.id})">
+              <span class="itinerary-pending-time">${p.approxTime || blk.defaultTime}</span>
+              <span class="itinerary-pending-title">${p.title}</span>
+            </button>
+            <div class="itinerary-pending-actions">
+              <button type="button" class="btn-vote-collab ${hasVoted ? "is-voted" : ""}" onclick="toggleVoteCollab(${p.id})" title="${hasVoted ? "Quitar voto" : "Votar"}">&#9650; ${votes.length}</button>
+              <button type="button" class="bring-decide-btn is-yes" onclick="setCollabDecisionStatus(${p.id}, 'confirmed')" title="Confirmar en el itinerario">&#10003; Sí va</button>
+              <button type="button" class="bring-decide-btn is-no" onclick="setCollabDecisionStatus(${p.id}, 'cancelled')" title="Descartar">&times;</button>
+            </div>
+          </div>
+        `;
+      };
+
       const pendingRowsHtml = pendingPlans.length > 0
-        ? pendingPlans.map(p => {
-            const blk = SCHEDULE_BLOCKS.find(b => b.key === (p.stage || "stage2")) || SCHEDULE_BLOCKS[1];
-            const votes = Array.isArray(p.votes) ? p.votes : [];
-            const hasVoted = Boolean(currentUser && votes.some(v => (v || "").toLowerCase() === currentUser.email.toLowerCase()));
+        ? SCHEDULE_BLOCKS.map(blk => {
+            const inBlock = pendingPlans.filter(p => (p.stage || "stage2") === blk.key);
+            if (inBlock.length === 0) return "";
             return `
-              <div class="itinerary-pending-row">
-                <button type="button" class="itinerary-pending-main" onclick="openPlanDetailDrawer(${p.id})">
-                  <span class="itinerary-pending-time">${blk.dayShort} ${p.approxTime || blk.defaultTime}</span>
-                  <span class="itinerary-pending-title">${p.title}</span>
-                </button>
-                <div class="itinerary-pending-actions">
-                  <button type="button" class="btn-vote-collab ${hasVoted ? "is-voted" : ""}" onclick="toggleVoteCollab(${p.id})" title="${hasVoted ? "Quitar voto" : "Votar"}">&#9650; ${votes.length}</button>
-                  <button type="button" class="bring-decide-btn is-yes" onclick="setCollabDecisionStatus(${p.id}, 'confirmed')" title="Confirmar en el itinerario">&#10003; Sí va</button>
-                  <button type="button" class="bring-decide-btn is-no" onclick="setCollabDecisionStatus(${p.id}, 'cancelled')" title="Descartar">&times;</button>
+              <div class="itinerary-pending-group">
+                <div class="itinerary-pending-group-head">
+                  <span>${blk.dayShort} · ${blk.moment}</span>
+                  <span>${inBlock.length}</span>
                 </div>
+                ${inBlock.map(renderPendingRow).join("")}
               </div>
             `;
           }).join("")
@@ -8589,7 +8600,25 @@ function closePlanDetailDrawer() {
   }
 }
 
-// --- SUB-VISTA GUIADA: QUÉ LLEVAR (PASO 1: DECIDIR QUÉ SÍ VA -> PASO 2: LISTA REAL CONFIRMADA) ---
+// --- QUÉ LLEVAR: UNA SOLA LISTA ORDENADA EN SUBGRUPOS (cuenta todo lo no descartado) ---
+const BRING_GROUPS = [
+  { key: "food",   label: "Comida",            hint: "Platillos y botanas" },
+  { key: "drinks", label: "Bebidas & hielo",   hint: "Para refrescar" },
+  { key: "fun",    label: "Juegos & sonido",   hint: "Equipo y dinámicas" },
+  { key: "basics", label: "Esenciales de casa", hint: "Para los 13" }
+];
+
+function classifyBringEntry(e, plan) {
+  const n = (e.name || "").toLowerCase();
+  const drinksRe = /hielo|refresco|coca|soda|cerveza|chela|alcohol|ron\b|tequila|mezcal|vodka|agua|bebida|hielera|jugo|lim[oó]n/;
+  if (e.kind === "board_game") return "fun";
+  if (drinksRe.test(n)) return "drinks";
+  if (e.kind === "additional") return "basics";
+  const isFood = plan && ((plan.category || "").toLowerCase().includes("comida") || (plan.category || "").toLowerCase().includes("bebida"));
+  if (isFood) return "food";
+  return "fun";
+}
+
 function renderUnifiedBringList() {
   const listEl = document.getElementById("unifiedBringList");
   const badgeEl = document.getElementById("bringMissingBadge");
@@ -8598,28 +8627,10 @@ function renderUnifiedBringList() {
   const filterBar = document.getElementById("bringFilterBar");
 
   const activePlans = (collaborations || []).filter(c => c.decisionStatus !== "cancelled");
-  const confirmedPlans = activePlans.filter(c => c.decisionStatus === "confirmed");
-  const proposedPlans = activePlans
-    .filter(c => c.decisionStatus !== "confirmed")
-    .sort((a, b) => (b.votes || []).length - (a.votes || []).length);
+  const pendingCount = activePlans.filter(c => c.decisionStatus !== "confirmed").length;
 
-  // Verificar si los 3 momentos esenciales de comida ya tienen opción confirmada
-  const isFoodPlan = (c) => (c.category || "").toLowerCase().includes("comida") || (c.category || "").toLowerCase().includes("bebida");
-  const mealSlots = [
-    { key: "stage1", label: "Almuerzo Sáb", decided: confirmedPlans.some(c => (c.stage || "stage2") === "stage1" && isFoodPlan(c)) },
-    { key: "stage2", label: "Cena Sáb",     decided: confirmedPlans.some(c => (c.stage || "stage2") === "stage2" && isFoodPlan(c)) },
-    { key: "stage3", label: "Desayuno Dom", decided: confirmedPlans.some(c => (c.stage || "stage2") === "stage3" && isFoodPlan(c)) }
-  ];
-  const pendingMealsCount = mealSlots.filter(ms => !ms.decided).length;
-
-  const confirmedEntries = [];
-  const basicEntries = [];
-  const proposedEntries = [];
-  let totalSlots = 0;
-  let filledSlots = 0;
   const myEmail = (currentUser && currentUser.email || "").toLowerCase();
   const myName = (currentUser && currentUser.name || "").toLowerCase();
-
   const matchesMe = (cl) => Boolean(
     currentUser && (
       (cl.email && cl.email.toLowerCase() === myEmail) ||
@@ -8627,111 +8638,72 @@ function renderUnifiedBringList() {
     )
   );
 
-  // 1. Insumos de actividades (separando ELEGIDAS de PROPUESTAS)
+  const entries = [];
+  let totalSlots = 0;
+  let filledSlots = 0;
+
   activePlans.forEach(c => {
     const isConf = c.decisionStatus === "confirmed";
     const block = SCHEDULE_BLOCKS.find(b => b.key === (c.stage || "stage2")) || SCHEDULE_BLOCKS[1];
     const timeTag = `${block.dayShort} ${c.approxTime || block.defaultTime}`;
-    const isFood = isFoodPlan(c);
+    const isFood = (c.category || "").toLowerCase().includes("comida") || (c.category || "").toLowerCase().includes("bebida");
 
     (c.items || []).forEach(it => {
       const claimers = getItemClaimers(it);
       const isCovered = claimers.length > 0;
-      const isMine = claimers.some(matchesMe);
       const nonEdible = isNonEdibleItem(it);
-      const qtyHint = isFood && !nonEdible ? estimateConsumableFor13(it.name) : "";
-      if (isConf) {
-        totalSlots += 1;
-        if (isCovered) filledSlots += 1;
-      }
-
+      totalSlots += 1;
+      if (isCovered) filledSlots += 1;
       const entry = {
-        kind: "collab_item",
-        name: it.name,
-        sourceTitle: c.title,
-        timeTag,
-        collabId: c.id,
-        itemId: it.id,
-        claimers,
-        targetQty: 1,
-        remaining: isCovered ? 0 : 1,
-        isCovered,
-        isMine,
-        nonEdible,
-        qtyHint,
-        accent: block.accent
+        kind: "collab_item", name: it.name, sourceTitle: c.title, timeTag,
+        collabId: c.id, itemId: it.id, claimers, targetQty: 1,
+        remaining: isCovered ? 0 : 1, isCovered, isMine: claimers.some(matchesMe),
+        nonEdible, qtyHint: isFood && !nonEdible ? estimateConsumableFor13(it.name) : "",
+        unconfirmed: !isConf
       };
-      if (isConf) confirmedEntries.push(entry);
-      else proposedEntries.push(entry);
+      entry.group = classifyBringEntry(entry, c);
+      entries.push(entry);
     });
 
     (c.boardGames || []).forEach(bg => {
       const isCovered = Boolean(bg.ownerName);
-      const isMine = Boolean(currentUser && (bg.ownerEmail || "").toLowerCase() === myEmail);
-      const claimers = isCovered ? [{ name: bg.ownerName, email: bg.ownerEmail || "" }] : [];
-      if (isConf) {
-        totalSlots += 1;
-        if (isCovered) filledSlots += 1;
-      }
-
+      totalSlots += 1;
+      if (isCovered) filledSlots += 1;
       const entry = {
-        kind: "board_game",
-        name: bg.name,
-        sourceTitle: c.title,
-        timeTag,
-        collabId: c.id,
-        itemId: bg.id,
-        claimers,
-        targetQty: 1,
-        remaining: isCovered ? 0 : 1,
-        isCovered,
-        isMine,
-        nonEdible: true,
-        qtyHint: "",
-        accent: block.accent
+        kind: "board_game", name: bg.name, sourceTitle: c.title, timeTag,
+        collabId: c.id, itemId: bg.id,
+        claimers: isCovered ? [{ name: bg.ownerName, email: bg.ownerEmail || "" }] : [],
+        targetQty: 1, remaining: isCovered ? 0 : 1, isCovered,
+        isMine: Boolean(currentUser && (bg.ownerEmail || "").toLowerCase() === myEmail),
+        nonEdible: true, qtyHint: "", unconfirmed: !isConf
       };
-      if (isConf) confirmedEntries.push(entry);
-      else proposedEntries.push(entry);
+      entry.group = "fun";
+      entries.push(entry);
     });
   });
 
-  // 2. Básicos de la Casa (siempre necesarios)
   const addList = Array.isArray(additionalsList) ? additionalsList : [];
   const allBasicsMet = addList.length > 0 && addList.every(a => getItemClaimers(a).length >= Math.max(1, Number(a.targetQty) || 1));
-
   addList.forEach(add => {
     const targetQty = Math.max(1, Number(add.targetQty) || 1);
     const claimers = getItemClaimers(add);
     const remaining = Math.max(0, targetQty - claimers.length);
     const isCovered = remaining === 0;
     const isMine = claimers.some(matchesMe);
-    const nonEdible = isNonEdibleItem(add);
     totalSlots += targetQty;
     filledSlots += Math.min(claimers.length, targetQty);
-
-    basicEntries.push({
-      kind: "additional",
-      name: add.name,
-      sourceTitle: "Básico de casa",
-      timeTag: "Esencial",
-      itemId: add.id,
-      claimers,
-      targetQty,
-      remaining,
-      isCovered,
-      isMine,
+    const entry = {
+      kind: "additional", name: add.name, sourceTitle: "Básico de casa", timeTag: "",
+      itemId: add.id, claimers, targetQty, remaining, isCovered, isMine,
       canJoinExtra: allBasicsMet && isCovered && !isMine,
-      nonEdible,
-      qtyHint: add.qtyHint || "",
-      accent: "#09090B"
-    });
+      nonEdible: isNonEdibleItem(add), qtyHint: add.qtyHint || "", unconfirmed: false
+    };
+    entry.group = classifyBringEntry(entry, null);
+    entries.push(entry);
   });
 
-  // Lista real (SOLO actividades elegidas + básicos de casa)
-  const realEntries = [...confirmedEntries, ...basicEntries];
-  const missingReal = realEntries.filter(e => !e.isCovered);
-  const myReal = realEntries.filter(e => e.isMine);
-  const coveredReal = realEntries.filter(e => e.isCovered);
+  const missing = entries.filter(e => !e.isCovered);
+  const mine = entries.filter(e => e.isMine);
   const missingSlotsTotal = Math.max(0, totalSlots - filledSlots);
   const pct = totalSlots > 0 ? Math.min(100, Math.round((filledSlots / totalSlots) * 100)) : 0;
 
@@ -8739,218 +8711,93 @@ function renderUnifiedBringList() {
     badgeEl.textContent = String(missingSlotsTotal);
     badgeEl.classList.toggle("is-done", missingSlotsTotal === 0);
   }
-  if (statsEl) statsEl.textContent = `${filledSlots} / ${totalSlots} reales listos (${pct}%)`;
+  if (statsEl) statsEl.textContent = `${filledSlots} / ${totalSlots} listos (${pct}%)`;
   if (fillEl) fillEl.style.width = `${pct}%`;
 
   if (filterBar) {
     filterBar.querySelectorAll("[data-bring-filter]").forEach(btn => {
       const f = btn.getAttribute("data-bring-filter");
       btn.classList.toggle("active", f === bringFilter);
-      if (f === "missing") btn.textContent = `Faltan (${missingReal.length})`;
-      if (f === "mine") btn.textContent = `Mis cosas (${myReal.length})`;
-      if (f === "all") btn.textContent = `Todo (${realEntries.length})`;
+      if (f === "missing") btn.textContent = `Faltan (${missing.length})`;
+      if (f === "mine") btn.textContent = `Mis cosas (${mine.length})`;
+      if (f === "all") btn.textContent = `Todo (${entries.length})`;
     });
   }
 
   if (!listEl) return;
 
-  const renderBringRow = (e, hideSource = false) => {
+  const renderRow = (e) => {
     const safeId = String(e.itemId).replace(/'/g, "\\'");
-    let onClickAction = "";
-    if (e.kind === "additional") onClickAction = `toggleClaimAdditional('${safeId}')`;
-    else if (e.kind === "board_game") onClickAction = `toggleClaimBoardGame(${e.collabId}, '${safeId}')`;
-    else onClickAction = `toggleClaimItem(${e.collabId}, '${safeId}')`;
+    const action = e.kind === "additional"
+      ? `toggleClaimAdditional('${safeId}')`
+      : (e.kind === "board_game" ? `toggleClaimBoardGame(${e.collabId}, '${safeId}')` : `toggleClaimItem(${e.collabId}, '${safeId}')`);
 
-    const metaBits = [];
-    if (!hideSource && e.collabId) {
-      metaBits.push(`${e.timeTag} · ${e.sourceTitle}`);
-    }
-    if (e.nonEdible) metaBits.push("Sin costo");
-    else if (e.qtyHint) metaBits.push(e.qtyHint);
-    if (e.targetQty > 1) {
-      metaBits.push(e.remaining > 0 ? `Falta${e.remaining === 1 ? "" : "n"} ${e.remaining} de ${e.targetQty}` : `${e.claimers.length}/${e.targetQty}`);
-    }
+    const bits = [];
+    if (e.collabId) bits.push(`${e.timeTag} · ${e.sourceTitle}`);
+    if (e.nonEdible) bits.push("Sin costo");
+    else if (e.qtyHint) bits.push(e.qtyHint);
+    if (e.targetQty > 1) bits.push(e.remaining > 0 ? `Falta${e.remaining === 1 ? "" : "n"} ${e.remaining} de ${e.targetQty}` : `${e.claimers.length}/${e.targetQty}`);
 
-    const claimersText = e.claimers.length > 0
-      ? `<span class="bring-claimers-text">${e.claimers.map(c => c.name).join(", ")}</span>`
-      : "";
-
-    let btnHtml = "";
-    if (e.isMine) {
-      btnHtml = `<button type="button" class="clarity-claim-btn is-mine" onclick="${onClickAction}" title="Clic para liberar">&#10003; Lo llevo</button>`;
-    } else if (!e.isCovered) {
-      btnHtml = `<button type="button" class="clarity-claim-btn" onclick="${onClickAction}">Yo lo llevo</button>`;
-    } else if (e.canJoinExtra) {
-      btnHtml = `<button type="button" class="clarity-claim-btn is-subtle" onclick="${onClickAction}">+ Sumarme</button>`;
-    } else {
-      btnHtml = `<span class="bring-covered-check">&#10003; Listo</span>`;
-    }
+    let btn;
+    if (e.isMine) btn = `<button type="button" class="clarity-claim-btn is-mine" onclick="${action}" title="Clic para liberar">&#10003; Lo llevo</button>`;
+    else if (!e.isCovered) btn = `<button type="button" class="clarity-claim-btn" onclick="${action}">Yo lo llevo</button>`;
+    else if (e.canJoinExtra) btn = `<button type="button" class="clarity-claim-btn is-subtle" onclick="${action}">+ Sumarme</button>`;
+    else btn = `<span class="bring-covered-check">&#10003; ${e.claimers.map(c => c.name).join(", ")}</span>`;
 
     return `
       <div class="clarity-bring-row ${e.isCovered ? "is-covered" : "is-missing"}">
         <div class="clarity-bring-left">
-          <span class="clarity-bring-name">${e.name}</span>
-          ${metaBits.length > 0 ? `<div class="clarity-bring-sub"><span>${metaBits.join(" · ")}</span></div>` : ""}
+          <span class="clarity-bring-name">${e.name}${e.unconfirmed ? ` <em class="bring-unconfirmed-tag">por confirmar</em>` : ""}</span>
+          ${bits.length ? `<div class="clarity-bring-sub"><span>${bits.join(" · ")}</span></div>` : ""}
         </div>
-        <div class="clarity-bring-right">
-          ${claimersText}
-          ${btnHtml}
-        </div>
+        <div class="clarity-bring-right">${btn}</div>
       </div>
     `;
   };
 
-  // PASO 1: Bloque guía de decisiones pendientes (comidas esenciales + propuestas por decidir)
-  let step1Html = "";
-  if (bringFilter !== "mine") {
-    const needsDecisions = pendingMealsCount > 0 || proposedPlans.length > 0;
-    if (needsDecisions) {
-      const mealsChipsHtml = mealSlots.map(ms => `
-        <button type="button" class="bring-meal-chip ${ms.decided ? "is-decided" : "is-pending"}" onclick="setPlanSubView('itinerary'); setAgendaBoardView('food');">
-          <span>${ms.decided ? "&#10003;" : "&#9675;"}</span>
-          <span>${ms.label}</span>
-        </button>
-      `).join("");
+  let pool = entries;
+  if (bringFilter === "missing") pool = missing;
+  else if (bringFilter === "mine") pool = mine;
 
-      const quickProposalsHtml = proposedPlans.slice(0, 4).map(p => {
-        const blk = SCHEDULE_BLOCKS.find(b => b.key === (p.stage || "stage2")) || SCHEDULE_BLOCKS[1];
-        const vCount = (p.votes || []).length;
-        return `
-          <div class="bring-decide-row">
-            <button type="button" class="bring-decide-info" onclick="openPlanDetailDrawer(${p.id})">
-              <span class="bring-decide-title">${p.title}</span>
-              <span class="bring-decide-meta">${blk.dayShort} ${p.approxTime || blk.defaultTime} &middot; &#9650; ${vCount}</span>
-            </button>
-            <div class="bring-decide-actions">
-              <button type="button" class="bring-decide-btn is-yes" onclick="setCollabDecisionStatus(${p.id}, 'confirmed')" title="Confirmar que sí va">&#10003; Sí va</button>
-              <button type="button" class="bring-decide-btn is-no" onclick="setCollabDecisionStatus(${p.id}, 'cancelled')" title="Descartar">&times;</button>
-            </div>
-          </div>
-        `;
-      }).join("");
-
-      step1Html = `
-        <div class="bring-step-card">
-          <div class="bring-step-head">
-            <div class="bring-step-title-wrap">
-              <span class="bring-step-num">1</span>
-              <div>
-                <strong>Primero definamos qué sí va</strong>
-                <span>Solo pedimos insumos de lo elegido para no llenar cosas de más</span>
-              </div>
-            </div>
-            <button type="button" class="subm-inline-link" onclick="setPlanSubView('itinerary')">Ver itinerario &rarr;</button>
-          </div>
-          <div class="bring-meals-row">
-            <span class="bring-meals-label">Comidas:</span>
-            ${mealsChipsHtml}
-          </div>
-          ${proposedPlans.length > 0 ? `
-            <div class="bring-decide-list">
-              ${quickProposalsHtml}
-              ${proposedPlans.length > 4 ? `<button type="button" class="bring-more-proposals-btn" onclick="setPlanSubView('itinerary'); setAgendaBoardView('all');">Ver ${proposedPlans.length - 4} propuesta(s) más en Itinerario &rarr;</button>` : ""}
-            </div>
-          ` : ""}
-        </div>
-      `;
-    } else {
-      step1Html = `
-        <div class="bring-step-done-bar">
-          <span>&#10003; Plan definido &mdash; esta es la lista real de lo que sí vamos a llevar</span>
-        </div>
-      `;
-    }
+  if (bringFilter === "mine" && !currentUser) {
+    listEl.innerHTML = `<div class="clarity-empty-state">Inicia sesión para ver tus insumos. <button type="button" class="btn btn-secondary btn-sm" style="margin-left:8px;" onclick="openModal('modalAuth')">Iniciar sesión</button></div>`;
+    return;
   }
 
-  // PASO 2: Lista Real (agrupada limpiamente por Actividades Elegidas y Básicos de Casa)
-  let step2Html = "";
-  if (bringFilter === "mine") {
-    if (!currentUser) {
-      step2Html = `<div class="clarity-empty-state">Inicia sesión para ver tus insumos apartados. <button type="button" class="btn btn-secondary btn-sm" style="margin-left:8px;" onclick="openModal('modalAuth')">Iniciar sesión</button></div>`;
-    } else if (myReal.length === 0) {
-      step2Html = `<div class="clarity-empty-state">Aún no has apartado nada de lo confirmado. <button type="button" class="btn btn-secondary btn-sm" style="margin-left:8px;" onclick="setBringFilter('missing')">Ver qué falta</button></div>`;
-    } else {
-      step2Html = `<div class="bring-real-card">${myReal.map(e => renderBringRow(e, false)).join("")}</div>`;
-    }
-  } else {
-    const filterFn = (e) => bringFilter === "missing" ? !e.isCovered : true;
-    const visibleConf = confirmedEntries.filter(filterFn);
-    const visibleBasics = basicEntries.filter(filterFn);
-
-    // Agrupar insumos confirmados por actividad
-    const byActivity = [];
-    const byActivityMap = {};
-    visibleConf.forEach(e => {
-      if (!byActivityMap[e.collabId]) {
-        byActivityMap[e.collabId] = { collabId: e.collabId, title: e.sourceTitle, timeTag: e.timeTag, items: [] };
-        byActivity.push(byActivityMap[e.collabId]);
-      }
-      byActivityMap[e.collabId].items.push(e);
-    });
-
-    const confGroupsHtml = byActivity.map(grp => `
-      <div class="bring-real-card">
-        <div class="bring-card-head">
-          <button type="button" class="bring-card-title-btn" onclick="openPlanDetailDrawer(${grp.collabId})">
-            <span class="bring-card-time">${grp.timeTag}</span>
-            <strong>${grp.title}</strong>
-          </button>
-          <span class="bring-card-count">${grp.items.length}</span>
-        </div>
-        ${grp.items.map(e => renderBringRow(e, true)).join("")}
-      </div>
-    `).join("");
-
-    const basicsHtml = visibleBasics.length > 0
-      ? `
-        <div class="bring-real-card">
-          <div class="bring-card-head">
-            <div class="bring-card-title-btn" style="cursor:default;">
-              <strong>Básicos de la casa</strong>
-              <span class="bring-card-sub">Para los 13</span>
-            </div>
-            <span class="bring-card-count">${visibleBasics.length}</span>
+  const groupsHtml = BRING_GROUPS.map(g => {
+    const groupAll = entries.filter(e => e.group === g.key);
+    const groupShown = pool.filter(e => e.group === g.key);
+    if (groupShown.length === 0) return "";
+    const done = groupAll.filter(e => e.isCovered).length;
+    const gpct = groupAll.length ? Math.round((done / groupAll.length) * 100) : 0;
+    return `
+      <section class="bring-subgroup">
+        <header class="bring-subgroup-head">
+          <div class="bring-subgroup-title">
+            <strong>${g.label}</strong>
+            <span>${g.hint}</span>
           </div>
-          ${visibleBasics.map(e => renderBringRow(e, true)).join("")}
-        </div>
-      `
-      : "";
-
-    const emptyRealHtml = (!confGroupsHtml && !basicsHtml)
-      ? `<div class="clarity-empty-state">${bringFilter === "missing" ? "¡Todo lo confirmado está cubierto!" : "Aún no hay insumos confirmados."} ${bringFilter === "missing" ? `<button type="button" class="btn btn-secondary btn-sm" style="margin-left:8px;" onclick="setBringFilter('all')">Ver todo</button>` : ""}</div>`
-      : "";
-
-    const proposedSpoilerHtml = proposedEntries.length > 0
-      ? `
-        <details class="bring-proposed-details">
-          <summary class="bring-proposed-summary">
-            <span>De propuestas aún sin confirmar (${proposedEntries.length})</span>
-            <span>Ver &#9662;</span>
-          </summary>
-          <div class="bring-proposed-body">
-            <p class="bring-proposed-note">Confirma primero la actividad en el Paso 1 para que cuente en el progreso real.</p>
-            ${proposedEntries.map(e => renderBringRow(e, false)).join("")}
+          <div class="bring-subgroup-meter">
+            <span class="bring-subgroup-count">${done}/${groupAll.length}</span>
+            <div class="bring-subgroup-track"><div style="width:${gpct}%;"></div></div>
           </div>
-        </details>
-      `
-      : "";
-
-    step2Html = `
-      <div class="bring-step2-wrap">
-        <div class="bring-step2-label">
-          <span class="bring-step-num is-solid">2</span>
-          <strong>Lista real para llevar</strong>
-          <span>${confirmedPlans.length} actividad${confirmedPlans.length === 1 ? "" : "es"} elegida${confirmedPlans.length === 1 ? "" : "s"} + básicos</span>
-        </div>
-        ${confGroupsHtml}
-        ${basicsHtml}
-        ${emptyRealHtml}
-        ${proposedSpoilerHtml}
-      </div>
+        </header>
+        <div class="bring-subgroup-body">${groupShown.map(renderRow).join("")}</div>
+      </section>
     `;
-  }
+  }).join("");
 
-  listEl.innerHTML = `<div class="bring-guided-stack">${step1Html}${step2Html}</div>`;
+  const emptyMsg = bringFilter === "missing"
+    ? `¡Todo está cubierto! <button type="button" class="btn btn-secondary btn-sm" style="margin-left:8px;" onclick="setBringFilter('all')">Ver todo</button>`
+    : (bringFilter === "mine"
+        ? `Aún no has apartado nada. <button type="button" class="btn btn-secondary btn-sm" style="margin-left:8px;" onclick="setBringFilter('missing')">Ver qué falta</button>`
+        : "Aún no hay insumos registrados.");
+
+  const pendingNote = pendingCount > 0
+    ? `<button type="button" class="bring-pending-note" onclick="setPlanSubView('itinerary')"><span>${pendingCount} actividad${pendingCount === 1 ? "" : "es"} por confirmar en el itinerario</span><span>Decidir &rarr;</span></button>`
+    : "";
+
+  listEl.innerHTML = `<div class="bring-guided-stack">${pendingNote}${groupsHtml || `<div class="clarity-empty-state">${emptyMsg}</div>`}</div>`;
 }
 
 // Cerrar panel lateral con tecla Escape

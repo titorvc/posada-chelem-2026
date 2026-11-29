@@ -8,7 +8,7 @@
   <link rel="apple-touch-icon" href="favicon.svg?v=1">
   <meta name="theme-color" content="#00A896">
 
-  <link rel="stylesheet" href="css/style.css?v=20261129_16">
+  <link rel="stylesheet" href="css/style.css?v=20261129_18">
 
   <meta property="og:title" content="Posada Chelem 2026">
   <meta property="og:description" content="Organización minimalista por horarios, votaciones, caravana y gastos para la posada en Chelem.">
@@ -398,17 +398,12 @@
        MODAL 0: ESTUDIO DE PERSONALIZACIÓN DE PERSONAJE
        ====================================================================== -->
   <div id="modalRobotStudio" class="modal-overlay hidden">
-    <div class="modal-box modal-box-studio">
-      <div class="modal-header">
-        <div>
-          <h3 class="modal-title">Estudio de <em>personaje</em></h3>
-          <p class="modal-subtitle" style="font-size:0.85rem; color:var(--ink-secondary); margin-top:4px;">
-            Personaliza cada rasgo y ajusta los tonos con la paleta interactiva.
-          </p>
-        </div>
-        <div style="display:flex; align-items:center; gap:8px;">
-          <button type="button" id="btnRandomRobot" class="btn btn-secondary btn-sm">Mezclar</button>
-          <button type="button" id="btnSaveRobotStudio" class="btn btn-pusio btn-sm" onclick="saveRobotStudioAction()">Guardar</button>
+    <div class="modal-box modal-box-studio studio-clean">
+      <div class="studio-clean-header">
+        <h3 class="studio-clean-title">Tu personaje</h3>
+        <div class="studio-clean-actions">
+          <button type="button" id="btnRandomRobot" class="studio-ghost-btn">Mezclar</button>
+          <button type="button" id="btnSaveRobotStudio" class="studio-solid-btn" onclick="saveRobotStudioAction()">Guardar</button>
           <button type="button" class="modal-close-btn" onclick="requestCloseStudio()" title="Cerrar">&times;</button>
         </div>
       </div>
@@ -417,105 +412,83 @@
         <div class="studio-stage-card">
           <div id="studioCanvasWrap" class="studio-avatar-frame"></div>
 
-          <div class="form-item" style="text-align:left; margin-bottom:10px;">
-            <label for="studioNameInput">Tu nombre en la lista (m&aacute;x. 11 letras)</label>
-            <input type="text" id="studioNameInput" class="form-ctrl" maxlength="11" placeholder="Tu nombre...">
-          </div>
+          <label class="studio-field-label" for="studioNameInput">Nombre</label>
+          <input type="text" id="studioNameInput" class="studio-name-input" maxlength="11" placeholder="Tu nombre">
 
-          <div id="studioAttendanceSection" class="studio-attendance-section" style="text-align:left; margin-bottom:12px;">
-            <label style="font-size:0.78rem; font-weight:700; color:var(--ink-secondary); display:block; margin-bottom:6px;">
-              Estado de confirmación
-            </label>
+          <div id="studioAttendanceSection" class="studio-attendance-section">
+            <span class="studio-field-label">Asistencia</span>
             <div class="studio-status-pills">
-              <button type="button" class="studio-status-pill status-pill-confirmed" data-status="confirmed" onclick="setStudioAttendance('confirmed')">
-                <span class="status-indicator-dot dot-green"></span>
-                <span>Confirmado</span>
-              </button>
-              <button type="button" class="studio-status-pill status-pill-seen" data-status="seen" onclick="setStudioAttendance('seen')">
-                <span class="status-indicator-dot dot-blue"></span>
-                <span>Visto</span>
-              </button>
-              <button type="button" class="studio-status-pill status-pill-pending" data-status="pending" onclick="setStudioAttendance('pending')">
-                <span class="status-indicator-dot dot-yellow"></span>
-                <span>Pendiente</span>
-              </button>
-              <button type="button" class="studio-status-pill status-pill-declined" data-status="declined" onclick="setStudioAttendance('declined')">
-                <span class="status-indicator-dot dot-red"></span>
-                <span>No voy</span>
-              </button>
+              <button type="button" class="studio-status-pill status-pill-confirmed" data-status="confirmed" onclick="setStudioAttendance('confirmed')"><span class="status-indicator-dot dot-green"></span><span>Voy</span></button>
+              <button type="button" class="studio-status-pill status-pill-seen" data-status="seen" onclick="setStudioAttendance('seen')"><span class="status-indicator-dot dot-blue"></span><span>Visto</span></button>
+              <button type="button" class="studio-status-pill status-pill-pending" data-status="pending" onclick="setStudioAttendance('pending')"><span class="status-indicator-dot dot-yellow"></span><span>Pendiente</span></button>
+              <button type="button" class="studio-status-pill status-pill-declined" data-status="declined" onclick="setStudioAttendance('declined')"><span class="status-indicator-dot dot-red"></span><span>No voy</span></button>
             </div>
           </div>
 
-          <p id="studioAuthHint" style="font-size:0.75rem; color:var(--ink-muted);">
-            Personalizando tu personaje activo.
-          </p>
+          <p id="studioAuthHint" class="studio-hint-text">Personalizando tu personaje activo.</p>
         </div>
 
         <div class="studio-controls-card">
           <div id="anatomyTabs" class="anatomy-pills">
-            <button type="button" class="anatomy-pill active" data-part="face">Cabeza (12)</button>
-            <button type="button" class="anatomy-pill" data-part="eyes">Ojos (24)</button>
-            <button type="button" class="anatomy-pill" data-part="mouth">Boca (19)</button>
-            <button type="button" class="anatomy-pill" data-part="top">Superior (16)</button>
-            <button type="button" class="anatomy-pill" data-part="sides">Laterales (14)</button>
-            <button type="button" class="anatomy-pill" data-part="texture">Textura (15)</button>
-            <button type="button" class="anatomy-pill" data-part="accessory">Accesorios (15)</button>
-            <button type="button" class="anatomy-pill" data-part="bg">Fondo (12)</button>
+            <button type="button" class="anatomy-pill active" data-part="face">Cabeza</button>
+            <button type="button" class="anatomy-pill" data-part="eyes">Ojos</button>
+            <button type="button" class="anatomy-pill" data-part="mouth">Boca</button>
+            <button type="button" class="anatomy-pill" data-part="top">Superior</button>
+            <button type="button" class="anatomy-pill" data-part="sides">Laterales</button>
+            <button type="button" class="anatomy-pill" data-part="texture">Textura</button>
+            <button type="button" class="anatomy-pill" data-part="accessory">Accesorios</button>
+            <button type="button" class="anatomy-pill" data-part="bg">Fondo</button>
           </div>
 
-          <div class="studio-split-body">
-            <div>
-              <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
-                <span id="activePartTitle" style="font-size:0.8rem; font-weight:700; color:var(--ink-secondary);">Diseños de Cabeza</span>
-                <span style="font-family:var(--font-mono); font-size:0.68rem; color:var(--ink-muted);">Elige una variante</span>
-              </div>
-              <div id="shapesGrid" class="bottts-shapes-grid"></div>
+          <div class="studio-section-head">
+            <span id="activePartTitle">Diseños de Cabeza</span>
+            <span>Elige una variante</span>
+          </div>
+          <div id="shapesGrid" class="bottts-shapes-grid"></div>
+
+          <div class="studio-section-head studio-color-head">
+            <span>Color</span>
+            <div class="channel-switcher">
+              <button type="button" id="btnChannelPri" class="channel-btn active">
+                <span id="dotChannelPri" class="channel-dot"></span>
+                <span id="lblChannelPri">Principal</span>
+              </button>
+              <button type="button" id="btnChannelSec" class="channel-btn">
+                <span id="dotChannelSec" class="channel-dot"></span>
+                <span id="lblChannelSec">Secundario</span>
+              </button>
             </div>
+          </div>
 
-            <div class="color-inspector-panel">
-              <div class="channel-switcher">
-                <button type="button" id="btnChannelPri" class="channel-btn active">
-                  <span id="dotChannelPri" class="channel-dot"></span>
-                  <span id="lblChannelPri">Color Principal</span>
-                </button>
-                <button type="button" id="btnChannelSec" class="channel-btn">
-                  <span id="dotChannelSec" class="channel-dot"></span>
-                  <span id="lblChannelSec">Color Secundario</span>
-                </button>
+          <div class="color-inspector-panel">
+            <div class="wheel-stage">
+              <div id="interactiveHueWheel" class="hue-wheel-modern" title="Arrastra o toca en el círculo para cambiar el tono">
+                <div id="hueThumb" class="hue-thumb"></div>
+                <div class="hue-wheel-center">
+                  <div id="activeColorCenterSwatch" class="hue-wheel-swatch"></div>
+                </div>
               </div>
 
-              <div class="wheel-stage">
-                <div id="interactiveHueWheel" class="hue-wheel-modern" title="Arrastra o toca en el círculo para cambiar el tono">
-                  <div id="hueThumb" class="hue-thumb"></div>
-                  <div class="hue-wheel-center">
-                    <div id="activeColorCenterSwatch" class="hue-wheel-swatch"></div>
-                  </div>
+              <div class="sliders-stack">
+                <div class="modern-slider-row">
+                  <label><span>Saturación</span><span id="valSat">85%</span></label>
+                  <input type="range" id="sliderSat" class="modern-range" min="0" max="100" value="85">
                 </div>
-
-                <div class="sliders-stack">
-                  <div class="modern-slider-row">
-                    <label><span>Saturación</span><span id="valSat">85%</span></label>
-                    <input type="range" id="sliderSat" class="modern-range" min="0" max="100" value="85">
-                  </div>
-                  <div class="modern-slider-row">
-                    <label><span>Brillo / Luz</span><span id="valLight">55%</span></label>
-                    <input type="range" id="sliderLight" class="modern-range" min="12" max="92" value="55">
-                  </div>
+                <div class="modern-slider-row">
+                  <label><span>Brillo</span><span id="valLight">55%</span></label>
+                  <input type="range" id="sliderLight" class="modern-range" min="12" max="92" value="55">
                 </div>
-
-                <div id="quickSwatchesRow" class="quick-swatches-row"></div>
               </div>
+
+              <div id="quickSwatchesRow" class="quick-swatches-row"></div>
             </div>
           </div>
         </div>
       </div>
 
-      <div class="studio-bottom-actions-bar">
-        <span class="studio-bottom-hint">¿Terminaste tu diseño? Recuerda guardar para conservarlo en tu perfil.</span>
-        <div class="studio-bottom-buttons">
-          <button type="button" id="btnDiscardRobotStudioBottom" class="btn btn-secondary btn-sm" onclick="requestCloseStudio()">Descartar</button>
-          <button type="button" id="btnSaveRobotStudioBottom" class="btn btn-pusio btn-sm" onclick="saveRobotStudioAction()">Guardar cambios</button>
-        </div>
+      <div class="studio-clean-footer">
+        <button type="button" id="btnDiscardRobotStudioBottom" class="studio-ghost-btn" onclick="requestCloseStudio()">Descartar</button>
+        <button type="button" id="btnSaveRobotStudioBottom" class="studio-solid-btn" onclick="saveRobotStudioAction()">Guardar cambios</button>
       </div>
     </div>
   </div>
@@ -760,6 +733,6 @@
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="js/bottts_parts.js?v=20261119_0358"></script>
-  <script src="js/app.js?v=20261129_17"></script></script></script></script></script></script></script></script></script>
+  <script src="js/app.js?v=20261129_18"></script>
 </body>
 </html>
