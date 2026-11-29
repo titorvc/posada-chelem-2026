@@ -7828,8 +7828,8 @@ function setActiveMainTab(tabId) {
   window.scrollTo({ top: 0, behavior: "smooth" });
 }
 
-// Fecha límite para cerrar decisiones del plan (8 días antes de la posada)
-const PLAN_DECISION_DEADLINE_ISO = "2026-12-11T23:59:59-06:00";
+// Fecha límite para cerrar decisiones del plan (4 días antes de la posada)
+const PLAN_DECISION_DEADLINE_ISO = "2026-12-15T23:59:59-06:00";
 
 function getDecisionDeadlineInfo() {
   const now = new Date();
@@ -7839,7 +7839,7 @@ function getDecisionDeadlineInfo() {
     return { label: "Cierre de planes: Hoy", urgent: true };
   }
   return {
-    label: `Cierre de planes: Vie 11 Dic · Faltan ${diffDays} día${diffDays === 1 ? "" : "s"}`,
+    label: `Cierre de planes: Mar 15 Dic · Faltan ${diffDays} día${diffDays === 1 ? "" : "s"}`,
     urgent: diffDays <= 4
   };
 }
