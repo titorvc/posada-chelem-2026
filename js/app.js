@@ -6814,15 +6814,18 @@ function computePosadaFinanceAndTiers() {
 
     if (isCancelled) return;
 
-    // Todo lo que no esté descartado cuenta para el progreso y los aportes (propuesto o confirmado)
+    // Solo lo confirmado (5 votos / elegida) + básicos de casa cuentan en el progreso real
+    const isConfirmedPlan = c.decisionStatus === "confirmed";
     (c.items || []).forEach(it => {
       const claimers = getItemClaimers(it);
       const nonEdible = isNonEdibleItem(it);
       const est = nonEdible ? 0 : estimateTotalCostMXNFor13(it);
-      totalSlots += 1;
-      totalEstimatedConsumables += est;
-      if (claimers.length > 0) filledSlots += 1;
-      if (claimers.length > 0) {
+      if (isConfirmedPlan) {
+        totalSlots += 1;
+        totalEstimatedConsumables += est;
+        if (claimers.length > 0) filledSlots += 1;
+      }
+      if (claimers.length > 0 && isConfirmedPlan) {
         const share = est > 0 ? Math.round(est / claimers.length) : 0;
         claimers.forEach(cl => {
           const em = (cl.email || "").toLowerCase();
@@ -6837,14 +6840,14 @@ function computePosadaFinanceAndTiers() {
       }
     });
 
-    // Juegos de mesa
+    // Juegos de mesa (cuentan cuando la actividad está aprobada)
     (Array.isArray(c.boardGames) ? c.boardGames : []).forEach(bg => {
-      totalSlots += 1;
+      if (isConfirmedPlan) totalSlots += 1;
       (Array.isArray(bg.votes) ? bg.votes : []).forEach(vEm => {
         const k = (vEm || "").toLowerCase();
         if (memberMetrics[k]) memberMetrics[k].votesCastCount += 1;
       });
-      if (bg.ownerEmail) {
+      if (bg.ownerEmail && isConfirmedPlan) {
         filledSlots += 1;
         const em = bg.ownerEmail.toLowerCase();
         if (memberMetrics[em]) {
@@ -8887,12 +8890,12 @@ function closePlanDetailDrawer() {
   }
 }
 
-// --- QUÉ LLEVAR: UNA SOLA LISTA ORDENADA EN SUBGRUPOS (cuenta todo lo no descartado) ---
+// --- QUÉ LLEVAR: CAPA 1 (LO QUE SÍ SE LLEVA: APROBADAS + BÁSICOS) + CAPA 2 (POTENCIALES SOLO VISTA PREVIA) ---
 const BRING_GROUPS = [
-  { key: "food",   label: "Comida",            hint: "Platillos y botanas" },
-  { key: "drinks", label: "Bebidas & hielo",   hint: "Para refrescar" },
-  { key: "fun",    label: "Juegos & sonido",   hint: "Equipo y dinámicas" },
-  { key: "basics", label: "Esenciales de casa", hint: "Para los 13" }
+  { key: "food",   label: "Comida",             hint: "Platillos y botanas" },
+  { key: "drinks", label: "Bebidas & hielo",    hint: "Para refrescar" },
+  { key: "fun",    label: "Juegos & sonido",    hint: "Equipo y dinámicas" },
+  { key: "basics", label: "Esenciales de casa", hint: "Seguros para los 12" }
 ];
 
 function classifyBringEntry(e, plan) {
@@ -8914,8 +8917,12 @@ function renderUnifiedBringList() {
   const filterBar = document.getElementById("bringFilterBar");
 
   const activePlans = (collaborations || []).filter(c => c.decisionStatus !== "cancelled");
-  const pendingCount = activePlans.filter(c => c.decisionStatus !== "confirmed").length;
+  const confirmedPlans = activePlans.filter(c => c.decisionStatus === "confirmed");
+  const pendingPlans = activePlans
+    .filter(c => c.decisionStatus !== "confirmed")
+    .sort((a, b) => (b.votes || []).length - (a.votes || []).length);
 
+  const { approve } = getDecisionVoteThresholds();
   const myEmail = (currentUser && currentUser.email || "").toLowerCase();
   const myName = (currentUser && currentUser.name || "").toLowerCase();
   const matchesMe = (cl) => Boolean(
@@ -8925,12 +8932,12 @@ function renderUnifiedBringList() {
     )
   );
 
-  const entries = [];
+  // CAPA 1: Solo lo que SÍ se lleva (actividades aprobadas + básicos seguros de la casa)
+  const confirmedEntries = [];
   let totalSlots = 0;
   let filledSlots = 0;
 
-  activePlans.forEach(c => {
-    const isConf = c.decisionStatus === "confirmed";
+  confirmedPlans.forEach(c => {
     const block = SCHEDULE_BLOCKS.find(b => b.key === (c.stage || "stage2")) || SCHEDULE_BLOCKS[1];
     const timeTag = `${block.dayShort} ${c.approxTime || block.defaultTime}`;
     const isFood = (c.category || "").toLowerCase().includes("comida") || (c.category || "").toLowerCase().includes("bebida");
@@ -8945,11 +8952,10 @@ function renderUnifiedBringList() {
         kind: "collab_item", name: it.name, sourceTitle: c.title, timeTag,
         collabId: c.id, itemId: it.id, claimers, targetQty: 1,
         remaining: isCovered ? 0 : 1, isCovered, isMine: claimers.some(matchesMe),
-        nonEdible, qtyHint: isFood && !nonEdible ? estimateConsumableFor13(it.name) : "",
-        unconfirmed: !isConf
+        nonEdible, qtyHint: isFood && !nonEdible ? estimateConsumableFor13(it.name) : ""
       };
       entry.group = classifyBringEntry(entry, c);
-      entries.push(entry);
+      confirmedEntries.push(entry);
     });
 
     (c.boardGames || []).forEach(bg => {
@@ -8962,10 +8968,10 @@ function renderUnifiedBringList() {
         claimers: isCovered ? [{ name: bg.ownerName, email: bg.ownerEmail || "" }] : [],
         targetQty: 1, remaining: isCovered ? 0 : 1, isCovered,
         isMine: Boolean(currentUser && (bg.ownerEmail || "").toLowerCase() === myEmail),
-        nonEdible: true, qtyHint: "", unconfirmed: !isConf
+        nonEdible: true, qtyHint: ""
       };
       entry.group = "fun";
-      entries.push(entry);
+      confirmedEntries.push(entry);
     });
   });
 
@@ -8980,17 +8986,35 @@ function renderUnifiedBringList() {
     totalSlots += targetQty;
     filledSlots += Math.min(claimers.length, targetQty);
     const entry = {
-      kind: "additional", name: add.name, sourceTitle: "Básico de casa", timeTag: "",
+      kind: "additional", name: add.name, sourceTitle: "Básico seguro", timeTag: "",
       itemId: add.id, claimers, targetQty, remaining, isCovered, isMine,
       canJoinExtra: allBasicsMet && isCovered && !isMine,
-      nonEdible: isNonEdibleItem(add), qtyHint: add.qtyHint || "", unconfirmed: false
+      nonEdible: isNonEdibleItem(add), qtyHint: add.qtyHint || ""
     };
     entry.group = classifyBringEntry(entry, null);
-    entries.push(entry);
+    confirmedEntries.push(entry);
   });
 
-  const missing = entries.filter(e => !e.isCovered);
-  const mine = entries.filter(e => e.isMine);
+  // CAPA 2: Potenciales (propuestas aún en votación — solo vista previa, NO inflan el contador)
+  const potentialGroups = pendingPlans.map(c => {
+    const blk = SCHEDULE_BLOCKS.find(b => b.key === (c.stage || "stage2")) || SCHEDULE_BLOCKS[1];
+    const items = [
+      ...(c.items || []).map(it => it.name),
+      ...(c.boardGames || []).map(bg => bg.name)
+    ].filter(Boolean);
+    return {
+      id: c.id,
+      title: c.title,
+      timeTag: `${blk.dayShort} ${c.approxTime || blk.defaultTime}`,
+      votesCount: (c.votes || []).length,
+      items
+    };
+  }).filter(g => g.items.length > 0);
+
+  const totalPotentialItems = potentialGroups.reduce((acc, g) => acc + g.items.length, 0);
+
+  const missing = confirmedEntries.filter(e => !e.isCovered);
+  const mine = confirmedEntries.filter(e => e.isMine);
   const missingSlotsTotal = Math.max(0, totalSlots - filledSlots);
   const pct = totalSlots > 0 ? Math.min(100, Math.round((filledSlots / totalSlots) * 100)) : 0;
 
@@ -8998,7 +9022,7 @@ function renderUnifiedBringList() {
     badgeEl.textContent = String(missingSlotsTotal);
     badgeEl.classList.toggle("is-done", missingSlotsTotal === 0);
   }
-  if (statsEl) statsEl.textContent = `${filledSlots} / ${totalSlots} listos (${pct}%)`;
+  if (statsEl) statsEl.textContent = `${filledSlots} / ${totalSlots} seguros listos (${pct}%)`;
   if (fillEl) fillEl.style.width = `${pct}%`;
 
   if (filterBar) {
@@ -9007,7 +9031,7 @@ function renderUnifiedBringList() {
       btn.classList.toggle("active", f === bringFilter);
       if (f === "missing") btn.textContent = `Faltan (${missing.length})`;
       if (f === "mine") btn.textContent = `Mis cosas (${mine.length})`;
-      if (f === "all") btn.textContent = `Todo (${entries.length})`;
+      if (f === "all") btn.textContent = `Todo (${confirmedEntries.length})`;
     });
   }
 
@@ -9034,7 +9058,7 @@ function renderUnifiedBringList() {
     return `
       <div class="clarity-bring-row ${e.isCovered ? "is-covered" : "is-missing"}">
         <div class="clarity-bring-left">
-          <span class="clarity-bring-name">${e.name}${e.unconfirmed ? ` <em class="bring-unconfirmed-tag">por confirmar</em>` : ""}</span>
+          <span class="clarity-bring-name">${e.name}</span>
           ${bits.length ? `<div class="clarity-bring-sub"><span>${bits.join(" · ")}</span></div>` : ""}
         </div>
         <div class="clarity-bring-right">${btn}</div>
@@ -9042,7 +9066,7 @@ function renderUnifiedBringList() {
     `;
   };
 
-  let pool = entries;
+  let pool = confirmedEntries;
   if (bringFilter === "missing") pool = missing;
   else if (bringFilter === "mine") pool = mine;
 
@@ -9051,8 +9075,21 @@ function renderUnifiedBringList() {
     return;
   }
 
+  const confirmedBanner = confirmedPlans.length === 0 && bringFilter !== "mine"
+    ? `<div class="bring-awaiting-banner">
+         <div>
+           <strong>Lo que sí se lleva ahora: básicos de la casa</strong>
+           <span>Cuando una propuesta llegue a ${approve} votos en Itinerario, sus insumos aparecerán aquí automáticamente.</span>
+         </div>
+         <button type="button" class="bring-awaiting-btn" onclick="setPlanSubView('itinerary')">Ir a votar &rarr;</button>
+       </div>`
+    : `<div class="bring-layer-kicker">
+         <strong>Lo que sí se lleva</strong>
+         <span>${confirmedPlans.length} actividad${confirmedPlans.length === 1 ? "" : "es"} aprobada${confirmedPlans.length === 1 ? "" : "s"} + básicos seguros</span>
+       </div>`;
+
   const groupsHtml = BRING_GROUPS.map(g => {
-    const groupAll = entries.filter(e => e.group === g.key);
+    const groupAll = confirmedEntries.filter(e => e.group === g.key);
     const groupShown = pool.filter(e => e.group === g.key);
     if (groupShown.length === 0) return "";
     const done = groupAll.filter(e => e.isCovered).length;
@@ -9075,16 +9112,43 @@ function renderUnifiedBringList() {
   }).join("");
 
   const emptyMsg = bringFilter === "missing"
-    ? `¡Todo está cubierto! <button type="button" class="btn btn-secondary btn-sm" style="margin-left:8px;" onclick="setBringFilter('all')">Ver todo</button>`
+    ? `¡Todo lo confirmado está cubierto! <button type="button" class="btn btn-secondary btn-sm" style="margin-left:8px;" onclick="setBringFilter('all')">Ver todo</button>`
     : (bringFilter === "mine"
-        ? `Aún no has apartado nada. <button type="button" class="btn btn-secondary btn-sm" style="margin-left:8px;" onclick="setBringFilter('missing')">Ver qué falta</button>`
-        : "Aún no hay insumos registrados.");
+        ? `Aún no has apartado nada de lo confirmado. <button type="button" class="btn btn-secondary btn-sm" style="margin-left:8px;" onclick="setBringFilter('missing')">Ver qué falta</button>`
+        : "Aún no hay insumos confirmados.");
 
-  const pendingNote = pendingCount > 0
-    ? `<button type="button" class="bring-pending-note" onclick="setPlanSubView('itinerary')"><span>${pendingCount} actividad${pendingCount === 1 ? "" : "es"} por confirmar en el itinerario</span><span>Decidir &rarr;</span></button>`
+  const potentialsHtml = (bringFilter !== "mine" && potentialGroups.length > 0)
+    ? `
+      <details class="bring-potentials-drawer">
+        <summary class="bring-potentials-summary">
+          <div class="bring-potentials-left">
+            <strong>Lista de potenciales</strong>
+            <span>${totalPotentialItems} cosas de ${potentialGroups.length} propuesta${potentialGroups.length === 1 ? "" : "s"} en votación</span>
+          </div>
+          <span class="bring-potentials-toggle">Ver vista previa &#9662;</span>
+        </summary>
+        <div class="bring-potentials-body">
+          <p class="bring-potentials-hint">Solo vista previa: vota en Itinerario para aprobar (${approve} votos) y desbloquear “Yo lo llevo”.</p>
+          ${potentialGroups.map(pg => `
+            <div class="bring-potential-group">
+              <div class="bring-potential-head">
+                <div class="bring-potential-title">
+                  <strong>${pg.title}</strong>
+                  <span>${pg.timeTag} &middot; ${pg.votesCount}/${approve} votos</span>
+                </div>
+                <button type="button" class="bring-potential-vote-btn" onclick="openPlanDetailDrawer(${pg.id})">Ver / Votar &rarr;</button>
+              </div>
+              <div class="bring-potential-chips">
+                ${pg.items.map(name => `<span class="bring-potential-chip">${name}</span>`).join("")}
+              </div>
+            </div>
+          `).join("")}
+        </div>
+      </details>
+    `
     : "";
 
-  listEl.innerHTML = `<div class="bring-guided-stack">${pendingNote}${groupsHtml || `<div class="clarity-empty-state">${emptyMsg}</div>`}</div>`;
+  listEl.innerHTML = `<div class="bring-guided-stack">${confirmedBanner}${groupsHtml || `<div class="clarity-empty-state">${emptyMsg}</div>`}${potentialsHtml}</div>`;
 }
 
 // Cerrar panel lateral con tecla Escape

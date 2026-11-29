@@ -13675,3 +13675,199 @@ body {
   border-color: rgba(220, 38, 38, 0.45) !important;
   color: #B91C1C !important;
 }
+
+/* --- Qué llevar: Capa 1 (Sí se lleva) vs Capa 2 (Lista de potenciales solo vista previa) --- */
+.bring-layer-kicker {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 0 2px;
+}
+
+.bring-layer-kicker strong {
+  font-size: 0.92rem;
+  font-weight: 700;
+  color: var(--ink);
+  letter-spacing: -0.015em;
+}
+
+.bring-layer-kicker span {
+  font-size: 0.74rem;
+  color: var(--ink-muted);
+}
+
+.bring-awaiting-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 13px 16px;
+  border-radius: 14px;
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+}
+
+.bring-awaiting-banner strong {
+  display: block;
+  font-size: 0.86rem;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.bring-awaiting-banner span {
+  display: block;
+  font-size: 0.75rem;
+  color: var(--ink-muted);
+  margin-top: 2px;
+}
+
+.bring-awaiting-btn {
+  padding: 7px 14px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--ink);
+  background: var(--ink);
+  color: #FFFFFF;
+  font-family: var(--font-sans);
+  font-size: 0.76rem;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.bring-awaiting-btn:hover {
+  background: #27272A;
+}
+
+.bring-potentials-drawer {
+  border: 1px dashed var(--border-hover);
+  border-radius: 14px;
+  background: var(--bg-page);
+  overflow: hidden;
+  margin-top: 4px;
+}
+
+.bring-potentials-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 12px 16px;
+  cursor: pointer;
+  list-style: none;
+}
+
+.bring-potentials-summary::-webkit-details-marker {
+  display: none;
+}
+
+.bring-potentials-left {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.bring-potentials-left strong {
+  font-size: 0.84rem;
+  font-weight: 700;
+  color: var(--ink-secondary);
+}
+
+.bring-potentials-left span {
+  font-size: 0.74rem;
+  color: var(--ink-muted);
+}
+
+.bring-potentials-toggle {
+  font-size: 0.74rem;
+  font-weight: 600;
+  color: var(--ink-muted);
+  white-space: nowrap;
+}
+
+.bring-potentials-body {
+  border-top: 1px solid var(--border);
+  background: var(--bg-card);
+  padding: 12px 16px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.bring-potentials-hint {
+  font-size: 0.74rem;
+  color: var(--ink-muted);
+  margin: 0;
+}
+
+.bring-potential-group {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 11px 12px;
+  border-radius: 10px;
+  background: var(--bg-page);
+  border: 1px solid var(--border);
+}
+
+.bring-potential-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.bring-potential-title {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.bring-potential-title strong {
+  font-size: 0.84rem;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.bring-potential-title span {
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  color: var(--ink-muted);
+}
+
+.bring-potential-vote-btn {
+  border: none;
+  background: none;
+  padding: 0;
+  font-family: var(--font-sans);
+  font-size: 0.74rem;
+  font-weight: 700;
+  color: var(--ink);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.bring-potential-vote-btn:hover {
+  text-decoration: underline;
+}
+
+.bring-potential-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.bring-potential-chip {
+  padding: 3px 9px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border);
+  background: #FFFFFF;
+  color: var(--ink-secondary);
+  font-size: 0.72rem;
+  font-weight: 500;
+}
