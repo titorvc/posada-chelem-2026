@@ -97,8 +97,8 @@ const DEFAULT_ADDITIONALS = [
   { id: "add_carbon",    name: "Carbón y encendedor",         qtyHint: "~6 kg (2 bolsas) + encendedor",          targetQty: 1, claimers: [] }
 ];
 
-// Detector de insumos NO comestibles / equipo de préstamo (no cuentan como gasto: $0 MXN)
-const NON_EDIBLE_REGEX = /laptop|computadora|pc|macbook|equipo\s*de\s*sonido|bocina|parlante|altavoz|audio|amplificador|mezcladora|controlador|\bdj\b|tornamesa|micr[oó]fono|proyector|pantalla|televisi[oó]n|\btv\b|monitor|nintendo|switch|playstation|\bps[45]\b|xbox|consola|control(es)?|mando(s)?|joystick|cable|hdmi|rca|extensi[oó]n|multicontacto|regulador|cargador|adaptador|hielera|silla|mesa|toldo|sombrilla|asador|parrilla|pinzas|juego\s*de\s*mesa|skull\s*king|the\s*mind|isaac|codenames|dnup|splendor|catan|dixit|monopoly|cartas|baraja|jenga|uno\b|pelota|bal[oó]n|c[aá]mara|tripi[eé]|l[aá]mpara|linterna|ventilador|cobija|sleeping|tienda\s*de\s*campa[ñn]a|toalla|yeti|termo|guitarra|instrumento/i;
+// Detector de insumos NO comestibles, equipo, montaje o participación en actividades (no cuentan como gasto: $0 MXN)
+const NON_EDIBLE_REGEX = /laptop|computadora|pc|macbook|equipo\s*de\s*sonido|bocina|parlante|altavoz|audio|amplificador|mezcladora|controlador|\bdj\b|tornamesa|micr[oó]fono|proyector|pantalla|televisi[oó]n|\btv\b|monitor|nintendo|switch|playstation|\bps[45]\b|xbox|consola|control(es)?|mando(s)?|joystick|cable|hdmi|rca|extensi[oó]n|multicontacto|regulador|cargador|adaptador|hielera|silla|mesa|toldo|sombrilla|asador|parrilla|pinzas|juego\s*de\s*mesa|skull\s*king|the\s*mind|isaac|codenames|dnup|splendor|catan|dixit|monopoly|cartas|baraja|jenga|uno\b|pelota|bal[oó]n|c[aá]mara|tripi[eé]|l[aá]mpara|linterna|ventilador|cobija|sleeping|tienda\s*de\s*campa[ñn]a|toalla|yeti|termo|guitarra|instrumento|montaje|armado|armar|instalaci[oó]n|instalar|coordinaci[oó]n|coordinar|organizaci[oó]n|organizar|log[ií]stica|acomodo|acomodar|limpieza|limpiar|recoger|set\s*up|setup|participaci[oó]n|participar|inscripci[oó]n|inscribir|jugar|jugador|retas?|torneo|competir|moderador|\bhost\b|anfitri[oó]n|[aá]rbitro|juez|animaci[oó]n|animador|din[aá]mica|castigo|votaci[oó]n|asistencia|presencia|apoyo|ayuda|staff|playlist|m[uú]sica|iluminaci[oó]n|luces|bracket|llave|marcador|puntaje|registro/i;
 
 function isNonEdibleItem(itemOrName) {
   if (!itemOrName) return false;
@@ -405,11 +405,12 @@ function buildUserSummaryData(user) {
   let myTotal = 0;
 
   (collaborations || []).forEach(c => {
+    if (c.decisionStatus === "cancelled") return;
     (c.items || []).forEach(it => {
       const claimers = getItemClaimers(it);
       if (claimers.some(cl => (cl.email || "").toLowerCase() === emailLow)) {
         const shareCount = Math.max(1, claimers.length);
-        const myCost = Math.round(estimateTotalCostMXNFor13(it.name) / shareCount);
+        const myCost = Math.round(estimateTotalCostMXNFor13(it) / shareCount);
         myTotal += myCost;
         const others = claimers.filter(cl => (cl.email || "").toLowerCase() !== emailLow).map(cl => cl.name);
         const qtyHint = estimateConsumableFor13(it.name);
@@ -429,7 +430,7 @@ function buildUserSummaryData(user) {
     if (claimers.some(cl => (cl.email || "").toLowerCase() === emailLow)) {
       const shareCount = Math.max(1, claimers.length);
       const divisor = Math.max(shareCount, Math.max(1, Number(addItem.targetQty) || 1));
-      const myCost = Math.round(estimateTotalCostMXNFor13(addItem.name) / divisor);
+      const myCost = Math.round(estimateTotalCostMXNFor13(addItem) / divisor);
       myTotal += myCost;
       const others = claimers.filter(cl => (cl.email || "").toLowerCase() !== emailLow).map(cl => cl.name);
       items.push({
@@ -1375,6 +1376,9 @@ function renderAll() {
   renderEquityBoard();
   renderAgendaBoards();
   renderAdditionalsSection();
+  if (typeof renderUnifiedBringList === "function") {
+    renderUnifiedBringList();
+  }
   renderDynamicTimeline();
   renderExpensesSection();
   if (typeof renderVisualSummarySection === "function") {
@@ -1593,9 +1597,10 @@ function renderMySummary() {
     let myTotalEstCost = 0;
 
     collaborations.forEach(c => {
+      if (c.decisionStatus === "cancelled") return;
       (c.items || []).forEach(it => {
         const claimers = getItemClaimers(it);
-        const itemCost = estimateTotalCostMXNFor13(it.name);
+        const itemCost = estimateTotalCostMXNFor13(it);
         totalPosadaEstCost += itemCost;
         const isMine = claimers.some(cl => (cl.email || "").toLowerCase() === currentUser.email.toLowerCase());
         if (isMine) {
@@ -1622,7 +1627,7 @@ function renderMySummary() {
     let myAdditionalItems = [];
     (additionalsList || []).forEach(addItem => {
       const claimers = getItemClaimers(addItem);
-      const itemCost = estimateTotalCostMXNFor13(addItem.name);
+      const itemCost = estimateTotalCostMXNFor13(addItem);
       totalPosadaEstCost += itemCost;
       const isMine = claimers.some(cl => (cl.email || "").toLowerCase() === currentUser.email.toLowerCase());
       if (isMine) {
@@ -1790,39 +1795,51 @@ function renderMySummary() {
   modalContainer.innerHTML = buildHTML();
 }
 
+function isOrganizerEmail(email) {
+  return (email || "").toLowerCase() === "titorvc08@gmail.com";
+}
+
 function renderSessionHeader() {
   const avatarWrap = document.getElementById("navUserAvatar");
   const nameEl = document.getElementById("navUserName");
   const statusEl = document.getElementById("navUserStatus");
+  const authPill = document.getElementById("btnOpenAuthModal");
 
   if (currentUser) {
+    const isOrg = isOrganizerEmail(currentUser.email);
     avatarWrap.innerHTML = renderRobotSVG(currentUser.robot);
     nameEl.textContent = currentUser.name;
+    if (authPill) authPill.classList.toggle("is-organizer-session", isOrg);
     if (statusEl) {
-      statusEl.textContent = "Ver mi resumen";
+      statusEl.textContent = isOrg ? "✦ Organizador · Mi resumen" : "Ver mi resumen";
       statusEl.style.display = "block";
     }
 
-    // Anillo estilo "historia" con los colores del fondo del personaje
+    // Anillo estilo "historia" con los colores del fondo del personaje (o celeste lumínico si es Organizador)
     const bgPri = (currentUser.robot && currentUser.robot.bg && currentUser.robot.bg.pri) || { h: 198, s: 75, l: 55 };
     const bgSec = (currentUser.robot && currentUser.robot.bg && currentUser.robot.bg.sec) || { h: 230, s: 70, l: 50 };
     const hasSeenSummary = localStorage.getItem("posada_summary_seen_v1") === "1";
 
-    const c1 = hasSeenSummary
-      ? `hsl(${bgPri.h}, ${Math.max(18, Math.round((bgPri.s || 65) * 0.42))}%, ${Math.min(62, Math.max(42, bgPri.l || 55))}%)`
-      : `hsl(${bgPri.h}, ${Math.min(95, Math.max(72, bgPri.s || 80))}%, 50%)`;
-    const c2 = hasSeenSummary
-      ? `hsl(${bgSec.h}, ${Math.max(18, Math.round((bgSec.s || 65) * 0.42))}%, ${Math.min(62, Math.max(42, bgSec.l || 50))}%)`
-      : `hsl(${bgSec.h}, ${Math.min(95, Math.max(72, bgSec.s || 80))}%, 46%)`;
+    const c1 = isOrg
+      ? "#38BDF8"
+      : (hasSeenSummary
+          ? `hsl(${bgPri.h}, ${Math.max(18, Math.round((bgPri.s || 65) * 0.42))}%, ${Math.min(62, Math.max(42, bgPri.l || 55))}%)`
+          : `hsl(${bgPri.h}, ${Math.min(95, Math.max(72, bgPri.s || 80))}%, 50%)`);
+    const c2 = isOrg
+      ? "#0284C7"
+      : (hasSeenSummary
+          ? `hsl(${bgSec.h}, ${Math.max(18, Math.round((bgSec.s || 65) * 0.42))}%, ${Math.min(62, Math.max(42, bgSec.l || 50))}%)`
+          : `hsl(${bgSec.h}, ${Math.min(95, Math.max(72, bgSec.s || 80))}%, 46%)`);
 
     avatarWrap.style.setProperty("--story-c1", c1);
     avatarWrap.style.setProperty("--story-c2", c2);
     avatarWrap.classList.add("has-story-ring");
-    avatarWrap.classList.toggle("is-unseen-story", !hasSeenSummary);
-    avatarWrap.classList.toggle("is-seen-story", hasSeenSummary);
+    avatarWrap.classList.toggle("is-unseen-story", !hasSeenSummary || isOrg);
+    avatarWrap.classList.toggle("is-seen-story", hasSeenSummary && !isOrg);
   } else {
     avatarWrap.innerHTML = renderRobotSVG(createBotConfig(198, 0, 0, 0, 0, 0));
     avatarWrap.classList.remove("has-story-ring", "is-unseen-story", "is-seen-story");
+    if (authPill) authPill.classList.remove("is-organizer-session");
     nameEl.textContent = "Iniciar sesión";
     if (statusEl) {
       statusEl.textContent = "";
@@ -2128,7 +2145,7 @@ function renderSummaryPanel() {
       <button type="button" class="eq-kpi-chip is-action" onclick="jumpToSection('expensesSection')">
         <span>${shareLabel}</span><strong>$${fin.referenceShare} MXN &rarr;</strong>
       </button>
-      <button type="button" class="eq-kpi-chip is-action ${missingSlots > 0 ? "is-alert" : "is-done"}" onclick="setResponsibilityFilter('unclaimed'); jumpToSection('activitiesSection')">
+      <button type="button" class="eq-kpi-chip is-action ${missingSlots > 0 ? "is-alert" : "is-done"}" onclick="setActiveMainTab('tab-plan'); setPlanSubView('bring'); setBringFilter('missing');">
         <span>${missingSlots > 0 ? "Sin responsable" : "Todo cubierto"}</span>
         <strong>${missingSlots > 0 ? `${missingSlots} &rarr;` : "100%"}</strong>
       </button>
@@ -2165,31 +2182,34 @@ function renderSummaryPanel() {
 
     filteredAttendees.forEach(person => {
       const em = (person.email || "").toLowerCase();
-      const m = memberByEmail[em] || { tierKey: "pending", tierLabel: "Pendiente", itemsCount: 0, effectiveSpend: 0, score: 0, isDriver: false };
+      const m = memberByEmail[em] || { tierKey: "pending", tierLabel: "Pendiente", itemsCount: 0, effectiveSpend: 0, score: 0, isDriver: false, isOrganizer: false };
       const isMe = currentUser && currentUser.email.toLowerCase() === em;
-      const tierColor = tierColorMap[m.tierKey] || "#94A3B8";
+      const isOrg = Boolean(m.isOrganizer);
+      const tierColor = isOrg ? "#0284C7" : (tierColorMap[m.tierKey] || "#94A3B8");
       const barPct = m.tierKey === "declined" ? 0 : Math.min(100, Math.round(((m.score || 0) / maxScore) * 100));
+      const barBg = isOrg ? "linear-gradient(90deg, #38BDF8 0%, #0284C7 100%)" : tierColor;
 
       const btn = document.createElement("button");
       btn.type = "button";
-      btn.className = `epic-member-card is-${m.tierKey} ${isMe ? "is-me" : ""}`;
-      btn.title = `${person.name} • ${m.tierLabel}. Clic para ver detalle o personalizar.`;
+      btn.className = `epic-member-card is-${m.tierKey} ${isOrg ? "is-organizer" : ""} ${isMe ? "is-me" : ""}`;
+      btn.title = `${person.name} • ${isOrg ? "Organizador · " : ""}${m.tierLabel}. Clic para ver detalle o personalizar.`;
       btn.onclick = () => openMemberSummaryModal(person.email || person.id);
 
       const svgIcon = renderRobotSVG(person.robot, null, null, true);
       const roleBadgesHtml = (Array.isArray(m.roleBadges) && m.roleBadges.length > 0)
-        ? m.roleBadges.map(b => `<span class="epic-role-badge role-${b.toLowerCase()}">${b}</span>`).join("")
+        ? m.roleBadges.map(b => `<span class="epic-role-badge role-${b.toLowerCase()}">${b === "Organizador" ? "&#10022; Organizador" : b}</span>`).join("")
         : "";
       const scoreText = m.tierKey === "declined" ? "—" : `${m.score || 0} pts`;
+      const tierTagHtml = isOrg
+        ? `<span class="epic-card-tier-tag is-organizer-tag"><i class="tier-dot is-organizer-dot"></i>&#10022; ${m.tierLabel}</span>`
+        : `<span class="epic-card-tier-tag" style="color:${tierColor};"><i class="tier-dot" style="background:${tierColor};"></i>${m.tierLabel}</span>`;
 
       btn.innerHTML = `
         <div class="epic-card-top">
-          <div class="epic-avatar-wrap">${svgIcon}</div>
+          <div class="epic-avatar-wrap ${isOrg ? "is-organizer-avatar" : ""}">${svgIcon}</div>
           <div class="epic-card-id">
             <span class="epic-card-name">${person.name}${isMe ? " (Tú)" : ""}</span>
-            <span class="epic-card-tier-tag" style="color:${tierColor};">
-              <i class="tier-dot" style="background:${tierColor};"></i>${m.tierLabel}
-            </span>
+            ${tierTagHtml}
           </div>
         </div>
         ${roleBadgesHtml ? `<div class="epic-role-badges-row">${roleBadgesHtml}</div>` : ""}
@@ -2198,7 +2218,7 @@ function renderSummaryPanel() {
           <strong>${scoreText}</strong>
         </div>
         <div class="epic-card-bar">
-          <div class="epic-card-bar-fill" style="width:${barPct}%; background:${tierColor};"></div>
+          <div class="epic-card-bar-fill" style="width:${barPct}%; background:${barBg};"></div>
         </div>
       `;
       avatarsGrid.appendChild(btn);
@@ -3024,11 +3044,12 @@ function getMemberDetailedContributions(user) {
   const counts = { food: 0, activity: 0, additional: 0 };
 
   (collaborations || []).forEach(c => {
+    if (c.decisionStatus === "cancelled") return;
     const isFood = (c.category || "").toLowerCase().includes("comida") || (c.category || "").toLowerCase().includes("bebida");
     const kind = isFood ? "food" : "activity";
     (c.items || []).forEach(it => {
       const claimers = getItemClaimers(it);
-      const itemCost = estimateTotalCostMXNFor13(it.name);
+      const itemCost = estimateTotalCostMXNFor13(it);
       totalPosadaCost += itemCost;
       if (claimers.some(matchesUser)) {
         const shareCount = Math.max(1, claimers.length);
@@ -3060,7 +3081,7 @@ function getMemberDetailedContributions(user) {
 
   (additionalsList || []).forEach(addItem => {
     const claimers = getItemClaimers(addItem);
-    const itemCost = estimateTotalCostMXNFor13(addItem.name);
+    const itemCost = estimateTotalCostMXNFor13(addItem);
     totalPosadaCost += itemCost;
     if (claimers.some(matchesUser)) {
       const shareCount = Math.max(1, claimers.length);
@@ -3310,8 +3331,11 @@ function renderEquityBoard() {
     const totalSeats = (carsList || []).reduce((acc, c) => acc + Math.max(0, Number(c.seats) || 0), 0);
     const missingSlots = Math.max(0, totalSlots - filledSlots);
     let totalEstPosada = 0;
-    (collaborations || []).forEach(c => (c.items || []).forEach(it => { totalEstPosada += estimateTotalCostMXNFor13(it.name); }));
-    (additionalsList || []).forEach(a => { totalEstPosada += estimateTotalCostMXNFor13(a.name); });
+    (collaborations || []).forEach(c => {
+      if (c.decisionStatus === "cancelled") return;
+      (c.items || []).forEach(it => { totalEstPosada += estimateTotalCostMXNFor13(it); });
+    });
+    (additionalsList || []).forEach(a => { totalEstPosada += estimateTotalCostMXNFor13(a); });
     const activeCnt = Math.max(1, (attendeesList || []).filter(u => u.attendance !== "declined").length);
     const avgCost = Math.round(totalEstPosada / activeCnt);
 
@@ -3435,14 +3459,12 @@ function toggleActivitiesGuideDrawer() {
 let itemResponsibilityFilter = "all"; // "all" | "unclaimed" | "mine"
 
 function setResponsibilityFilter(mode = "all") {
-  itemResponsibilityFilter = mode;
-  const bar = document.getElementById("itemResponsibilityFilterBar");
-  if (bar) {
-    bar.querySelectorAll("[data-resp-filter]").forEach(btn => {
-      btn.classList.toggle("active", btn.getAttribute("data-resp-filter") === mode);
-    });
+  if (mode === "unclaimed" || mode === "mine") {
+    if (typeof setPlanSubView === "function") setPlanSubView("bring");
+    if (typeof setBringFilter === "function") setBringFilter(mode === "mine" ? "mine" : "missing");
+    return;
   }
-  renderAgendaBoards();
+  setAgendaBoardView("all");
 }
 
 function renderAgendaBoards() {
@@ -3591,7 +3613,7 @@ function renderAdditionalsSection() {
     );
     const canJoinExtra = allMet && isMet && !isMine;
     const qtyHint = item.qtyHint || estimateConsumableFor13(item.name) || "";
-    const totalEst = estimateTotalCostMXNFor13(item.name);
+    const totalEst = estimateTotalCostMXNFor13(item);
     const perPersonEst = Math.round(totalEst / Math.max(claimers.length, targetQty));
     const themeClass = getPantryThemeClass(item.name);
 
@@ -4068,9 +4090,9 @@ function createPlanCardElement(collab, catClass) {
 
       const portionHint = isFood && !nonEdible ? estimateConsumableFor13(item.name) : "";
       const nonEdibleBadge = nonEdible
-        ? `<span class="badge-non-edible" title="Equipo o préstamo: no cuenta como gasto ($0 MXN)">Equipo &bull; $0</span>`
+        ? `<span class="badge-non-edible" title="Equipo, montaje o participación: no cuenta como gasto ($0 MXN)">Sin costo &bull; $0</span>`
         : "";
-      const toggleEdibleBtn = `<button type="button" class="btn-toggle-non-edible" onclick="toggleItemNonEdible(${collab.id}, '${item.id}')" title="${nonEdible ? 'Marcar como comestible (con costo)' : 'Marcar como equipo/préstamo ($0 MXN)'}">${nonEdible ? '$+' : '$0'}</button>`;
+      const toggleEdibleBtn = `<button type="button" class="btn-toggle-non-edible" onclick="toggleItemNonEdible(${collab.id}, '${item.id}')" title="${nonEdible ? 'Marcar como gasto/comestible (con costo)' : 'Marcar sin costo: equipo, montaje o participación ($0 MXN)'}">${nonEdible ? '$+' : '$0'}</button>`;
 
       itemsHtml += `
         <div class="task-row ${isClaimed ? 'claimed' : ''}">
@@ -6351,9 +6373,9 @@ function computePosadaFinanceAndTiers() {
 
     const attPts = m.user.attendance === "confirmed" ? 10 : 0;
     const hostPts = m.isHost ? 35 : 0;
-    const orgPts = m.isOrganizer ? 30 : 0;
+    const orgPts = m.isOrganizer ? 50 : 0;
     const driverPts = m.isDriver ? 35 : 0;
-    const itemsPts = m.itemsCount * 15; // Comestibles y equipo $0 valen exactamente igual
+    const itemsPts = m.itemsCount * 15; // Comestibles y equipo/montaje $0 valen exactamente igual
     const participationPts = Math.min(10, (m.proposalsCount * 5) + (m.votesCastCount * 2));
     const communityFundPts = m.communityPaid > 0 ? 15 : 0; // Fijo, no por monto
 
@@ -6390,10 +6412,10 @@ function computePosadaFinanceAndTiers() {
     }
 
     const ratio = m.score / maxScore;
-    if (m.score >= 55 && (ratio >= 0.85 || m.score === maxScore)) {
+    if (m.isOrganizer || (m.score >= 55 && (ratio >= 0.78 || m.score === maxScore))) {
       m.tierKey = "leader";
       m.tierLabel = "Líder";
-    } else if (m.score >= 35 || m.score >= avgScore || m.isDriver || m.isHost || m.isOrganizer) {
+    } else if (m.score >= 35 || m.score >= avgScore || m.isDriver || m.isHost) {
       m.tierKey = "pillar";
       m.tierLabel = "Pilar";
     } else {
@@ -6496,11 +6518,11 @@ function renderExpensesSection() {
         : `Estimado insumos: $${m.estimatedCost}${personalNote}`;
 
       return `
-        <div class="expense-rank-row">
+        <div class="expense-rank-row ${m.isOrganizer ? "is-organizer-row" : ""}">
           <div class="expense-rank-left">
             <span class="expense-rank-pos">#${idx + 1}</span>
             <div>
-              <div class="expense-rank-name">${m.user.name}${m.isDriver ? " (VIP)" : ""}</div>
+              <div class="expense-rank-name">${m.user.name}${m.isOrganizer ? ' <span class="organizer-micro-tag">&#10022; Organizador</span>' : ""}${m.isDriver ? " (VIP)" : ""}</div>
               <div class="expense-rank-sub">${spendLabel}</div>
             </div>
           </div>
@@ -6679,7 +6701,8 @@ function renderVisualSummarySection() {
   if (visualSummaryMode === "member") {
     const m = getSelectedSummaryMember(fin);
     if (!m) return;
-    const tierColor = EPIC_TIER_COLORS[m.tierKey] || "#94A3B8";
+    const isOrg = Boolean(m.isOrganizer);
+    const tierColor = isOrg ? "#0EA5E9" : (EPIC_TIER_COLORS[m.tierKey] || "#94A3B8");
     const shareTarget = Math.max(1, fin.referenceShare || 1);
     const coveragePct = m.tierKey === "declined" ? 0 : Math.min(100, Math.round((m.effectiveSpend / shareTarget) * 100));
     const items = getMemberItemsSnapshot(m.user.email);
@@ -6688,7 +6711,7 @@ function renderVisualSummarySection() {
     const balText = bal > 20 ? `+$${bal} a favor` : (bal < -20 ? `-$${Math.abs(bal)} por cubrir` : "Al día");
 
     chartsWrap.innerHTML =
-      buildSvgDonutChart(coveragePct, `${coveragePct}%`, "Cobertura de Cuota", m.tierLabel, tierColor) +
+      buildSvgDonutChart(coveragePct, `${coveragePct}%`, "Cobertura de Cuota", isOrg ? "✦ Organizador" : m.tierLabel, tierColor) +
       buildSvgBarChart("Comparativa MXN", [
         { label: m.user.name.slice(0, 11), value: m.effectiveSpend, displayValue: `$${m.effectiveSpend}`, color: tierColor },
         { label: "Cuota justa", value: fin.referenceShare, displayValue: `$${fin.referenceShare}`, color: "#008F7A" },
@@ -6701,7 +6724,9 @@ function renderVisualSummarySection() {
           <span class="section-eyebrow">Tarjeta Personal &bull; Posada Chelem</span>
           <h3 style="font-family:var(--font-serif); font-size:1.45rem; font-weight:400;">${m.user.name}</h3>
         </div>
-        <span class="tier-pill tier-${m.tierKey}"><i class="tier-dot"></i>${m.tierLabel}</span>
+        ${isOrg
+          ? `<span class="tier-pill tier-organizer"><i class="tier-dot"></i>&#10022; Organizador</span>`
+          : `<span class="tier-pill tier-${m.tierKey}"><i class="tier-dot"></i>${m.tierLabel}</span>`}
       </div>
       <div class="expense-rank-sub" style="font-size:0.78rem; color:var(--ink-secondary);">
         <strong>Transporte:</strong> ${transportText}
@@ -6903,30 +6928,46 @@ function exportVisualSummaryPng() {
   if (visualSummaryMode === "member") {
     const m = getSelectedSummaryMember(fin);
     if (!m) return;
+    const isOrg = Boolean(m.isOrganizer);
     filename = `posada-chelem-${m.user.name.toLowerCase().replace(/[^a-z0-9]+/g, "-")}.png`;
-    const color = EPIC_TIER_COLORS[m.tierKey] || "#008F7A";
+    const color = isOrg ? "#0EA5E9" : (EPIC_TIER_COLORS[m.tierKey] || "#008F7A");
     const pct = m.tierKey === "declined" ? 0 : Math.min(100, Math.round((m.effectiveSpend / Math.max(1, fin.referenceShare)) * 100));
     const items = getMemberItemsSnapshot(m.user.email);
     const transportText = getMemberTransportLabel(m.user.email);
 
-    ctx.fillStyle = "#8E939E";
+    ctx.fillStyle = isOrg ? "#0284C7" : "#8E939E";
     ctx.font = "600 11px monospace";
-    ctx.fillText("POSADA CHELEM 2026 • TARJETA PERSONAL", 46, 56);
+    ctx.fillText(isOrg ? "POSADA CHELEM 2026 • ✦ ORGANIZADOR" : "POSADA CHELEM 2026 • TARJETA PERSONAL", 46, 56);
 
     ctx.fillStyle = "#111214";
     ctx.font = "700 28px Georgia, serif";
     ctx.fillText(m.user.name, 46, 90);
 
-    // Badge de rango
-    ctx.fillStyle = color;
-    ctx.beginPath();
-    ctx.roundRect(W - 156, 58, 110, 28, 14);
-    ctx.fill();
-    ctx.fillStyle = "#FFFFFF";
-    ctx.font = "700 12px monospace";
-    ctx.textAlign = "center";
-    ctx.fillText(m.tierLabel.toUpperCase(), W - 101, 76);
-    ctx.textAlign = "left";
+    // Badge de rango (blanco con borde azul celeste si es Organizador)
+    if (isOrg) {
+      ctx.fillStyle = "#F0F9FF";
+      ctx.strokeStyle = "#38BDF8";
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.roundRect(W - 186, 58, 140, 28, 14);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = "#0284C7";
+      ctx.font = "700 11.5px monospace";
+      ctx.textAlign = "center";
+      ctx.fillText("✦ ORGANIZADOR", W - 116, 76);
+      ctx.textAlign = "left";
+    } else {
+      ctx.fillStyle = color;
+      ctx.beginPath();
+      ctx.roundRect(W - 156, 58, 110, 28, 14);
+      ctx.fill();
+      ctx.fillStyle = "#FFFFFF";
+      ctx.font = "700 12px monospace";
+      ctx.textAlign = "center";
+      ctx.fillText(m.tierLabel.toUpperCase(), W - 101, 76);
+      ctx.textAlign = "left";
+    }
 
     drawDonut(120, 190, 56, pct, color, `${pct}%`, "Cuota justa");
     drawBars(232, 148, [
@@ -6996,12 +7037,26 @@ function exportVisualSummaryPng() {
 // DINÁMICAS DE INSTAGRAM (10 REELS) Y JUEGOS DE MESA CON SUB-VOTACIÓN
 // ============================================================================
 
-const SCHEDULE_BLOCKS = [
-  { key: "stage1",  label: "Sáb. Tarde · Almuerzo & Playa",   range: "14:00 – 18:30", defaultTime: "15:30", accent: "#D97706", theme: "block-amber" },
-  { key: "stage2",  label: "Sáb. Noche · Cena & Dinámicas",   range: "19:00 – 22:30", defaultTime: "20:00", accent: "#008F7A", theme: "block-teal" },
-  { key: "stage2b", label: "Trasnoche · Terror & Fogata",     range: "22:30+",        defaultTime: "23:00", accent: "#4338CA", theme: "block-indigo" },
-  { key: "stage3",  label: "Dom. Mañana · Desayuno & Piscina",range: "09:00 – 14:00", defaultTime: "10:30", accent: "#2563EB", theme: "block-blue" }
+const SCHEDULE_DAYS = [
+  { key: "sab", label: "Sábado 19 Dic", subtitle: "Llegada, tarde de playa, cena y noche" },
+  { key: "dom", label: "Domingo 20 Dic", subtitle: "Desayuno, piscina y regreso" }
 ];
+
+const SCHEDULE_BLOCKS = [
+  { key: "stage1",  day: "sab", dayShort: "Sáb", moment: "Tarde",     subtitle: "Llegada, almuerzo & playa",   label: "Sáb. Tarde · Almuerzo & Playa",   range: "14:00 – 18:30", defaultTime: "15:30", accent: "#D97706", theme: "block-amber" },
+  { key: "stage2",  day: "sab", dayShort: "Sáb", moment: "Noche",     subtitle: "Cena & dinámicas",            label: "Sáb. Noche · Cena & Dinámicas",   range: "19:00 – 22:30", defaultTime: "20:00", accent: "#008F7A", theme: "block-teal" },
+  { key: "stage2b", day: "sab", dayShort: "Sáb", moment: "Trasnoche", subtitle: "Terror, fogata & sobremesa",  label: "Trasnoche · Terror & Fogata",     range: "22:30+",        defaultTime: "23:00", accent: "#4338CA", theme: "block-indigo" },
+  { key: "stage3",  day: "dom", dayShort: "Dom", moment: "Mañana",    subtitle: "Desayuno & piscina",          label: "Dom. Mañana · Desayuno & Piscina",range: "09:00 – 14:00", defaultTime: "10:30", accent: "#2563EB", theme: "block-blue" }
+];
+
+function parseTimeToMinutes(timeStr, fallback = 1200) {
+  const m = String(timeStr || "").match(/(\d{1,2}):(\d{2})/);
+  if (!m) return fallback;
+  let hh = parseInt(m[1], 10);
+  const mm = parseInt(m[2], 10);
+  if (hh < 6) hh += 24; // Trasnoche (00:30 -> 24:30) ordena después de 23:30
+  return hh * 60 + mm;
+}
 
 const CURATED_INSTAGRAM_REELS = [
   { id: "ig_1",  title: "Dinámica #1 (Ver video)",  url: "https://www.instagram.com/reel/Dfpn_5Ax56m/?dmpr=MTJ0bXFleDk5bm43dQ==", votes: [] },
@@ -7466,7 +7521,7 @@ function setActiveMainTab(tabId) {
   window.scrollTo({ top: 0, behavior: "smooth" });
 }
 
-// --- Renderizado Unificado del Tablero Cronológico (reemplaza 2 columnas + cronograma duplicado) ---
+// --- Renderizado Unificado del Tablero Cronológico (Claridad 5.0: Línea de Tiempo por Día y Momento) ---
 function renderChronologicalBoard() {
   const boardRoot = document.getElementById("chronologicalBoardRoot");
   const cancelledContainer = document.getElementById("cancelledPlansContainer");
@@ -7482,18 +7537,6 @@ function renderChronologicalBoard() {
     const isFood = (c.category || "").toLowerCase().includes("comida") || (c.category || "").toLowerCase().includes("bebida");
     if (agendaBoardView === "food") return isFood;
     if (agendaBoardView === "activity") return !isFood;
-    if (agendaBoardView === "unclaimed") {
-      const hasFreeItem = (c.items || []).some(it => getItemClaimers(it).length === 0);
-      const hasFreeGame = (c.boardGames || []).some(g => !g.ownerEmail);
-      return hasFreeItem || hasFreeGame;
-    }
-    if (agendaBoardView === "mine") {
-      if (!currentUser) return false;
-      const em = currentUser.email.toLowerCase();
-      const hasMyItem = (c.items || []).some(it => getItemClaimers(it).some(cl => (cl.email || "").toLowerCase() === em));
-      const hasMyGame = (c.boardGames || []).some(g => (g.ownerEmail || "").toLowerCase() === em);
-      return hasMyItem || hasMyGame;
-    }
     return true;
   };
 
@@ -7501,61 +7544,83 @@ function renderChronologicalBoard() {
   const isStrictFilter = agendaBoardView !== "all";
   let totalVisibleCards = 0;
 
-  SCHEDULE_BLOCKS.forEach(block => {
-    const blockPlans = activePlans
-      .filter(c => (c.stage || "stage2") === block.key && matchesActiveFilter(c))
-      .sort((a, b) => {
-        if ((a.decisionStatus === "confirmed") !== (b.decisionStatus === "confirmed")) {
-          return a.decisionStatus === "confirmed" ? -1 : 1;
-        }
-        const oa = typeof a.sortOrder === "number" ? a.sortOrder : 999;
-        const ob = typeof b.sortOrder === "number" ? b.sortOrder : 999;
-        if (oa !== ob) return oa - ob;
-        return ((b.votes || []).length - (a.votes || []).length);
-      });
+  SCHEDULE_DAYS.forEach(dayInfo => {
+    const dayBlocks = SCHEDULE_BLOCKS.filter(b => b.day === dayInfo.key);
+    const daySection = document.createElement("div");
+    daySection.className = `timeline-day-group is-day-${dayInfo.key}`;
 
-    totalVisibleCards += blockPlans.length;
+    let dayVisibleCount = 0;
+    const blocksFrag = document.createDocumentFragment();
 
-    const section = document.createElement("div");
-    const hideWhenEmpty = isStrictFilter && blockPlans.length === 0;
-    section.className = `schedule-block-drop ${block.theme} ${hideWhenEmpty ? "is-empty-filtered" : ""}`;
-    section.setAttribute("data-schedule-block", block.key);
-    section.ondragover = handleScheduleBlockDragOver;
-    section.ondragleave = handleScheduleBlockDragLeave;
-    section.ondrop = (e) => handleScheduleBlockDrop(e, block.key);
+    dayBlocks.forEach(block => {
+      const blockPlans = activePlans
+        .filter(c => (c.stage || "stage2") === block.key && matchesActiveFilter(c))
+        .sort((a, b) => {
+          const ta = parseTimeToMinutes(a.approxTime || block.defaultTime);
+          const tb = parseTimeToMinutes(b.approxTime || block.defaultTime);
+          if (ta !== tb) return ta - tb;
+          if ((a.decisionStatus === "confirmed") !== (b.decisionStatus === "confirmed")) {
+            return a.decisionStatus === "confirmed" ? -1 : 1;
+          }
+          const oa = typeof a.sortOrder === "number" ? a.sortOrder : 999;
+          const ob = typeof b.sortOrder === "number" ? b.sortOrder : 999;
+          if (oa !== ob) return oa - ob;
+          return ((b.votes || []).length - (a.votes || []).length);
+        });
 
-    section.innerHTML = `
-      <div class="schedule-block-head">
-        <div class="schedule-block-title-wrap">
-          <span class="schedule-block-dot" style="background:${block.accent};"></span>
-          <h3 class="schedule-block-title">${block.label}</h3>
-          <span class="schedule-block-range">${block.range}</span>
+      dayVisibleCount += blockPlans.length;
+      totalVisibleCards += blockPlans.length;
+
+      const section = document.createElement("div");
+      const hideWhenEmpty = isStrictFilter && blockPlans.length === 0;
+      section.className = `schedule-block-drop timeline-moment-block ${block.theme} ${hideWhenEmpty ? "is-empty-filtered" : ""}`;
+      section.setAttribute("data-schedule-block", block.key);
+      section.ondragover = handleScheduleBlockDragOver;
+      section.ondragleave = handleScheduleBlockDragLeave;
+      section.ondrop = (e) => handleScheduleBlockDrop(e, block.key);
+
+      section.innerHTML = `
+        <div class="timeline-moment-head">
+          <div class="timeline-moment-identity">
+            <span class="timeline-moment-badge" style="background:${block.accent};">${block.moment}</span>
+            <span class="timeline-moment-range">${block.range}</span>
+            <span class="timeline-moment-sub">${block.subtitle}</span>
+          </div>
+          <span class="schedule-block-count">${blockPlans.length}</span>
         </div>
-        <span class="schedule-block-count">${blockPlans.length}</span>
+        <div class="timeline-rail-list" id="scheduleCards_${block.key}"></div>
+      `;
+
+      const railWrap = section.querySelector(`#scheduleCards_${block.key}`);
+      if (blockPlans.length === 0) {
+        railWrap.innerHTML = `<div class="schedule-empty-drop">Sin actividades en este horario &mdash; arrastra una aquí</div>`;
+      } else {
+        blockPlans.forEach(plan => {
+          railWrap.appendChild(createTimelineActivityRow(plan, block));
+        });
+      }
+
+      blocksFrag.appendChild(section);
+    });
+
+    if (isStrictFilter && dayVisibleCount === 0) {
+      daySection.classList.add("is-empty-filtered");
+    }
+
+    daySection.innerHTML = `
+      <div class="timeline-day-banner">
+        <span class="timeline-day-name">${dayInfo.label}</span>
+        <span class="timeline-day-line" aria-hidden="true"></span>
+        <span class="timeline-day-sub">${dayInfo.subtitle}</span>
       </div>
-      <div class="schedule-block-cards" id="scheduleCards_${block.key}"></div>
     `;
-
-    const cardsWrap = section.querySelector(`#scheduleCards_${block.key}`);
-    if (planLayoutMode === "agenda") {
-      cardsWrap.className = "agenda-list-rows";
-    }
-    if (blockPlans.length === 0) {
-      cardsWrap.innerHTML = `<div class="schedule-empty-drop">Arrastra una tarjeta aquí</div>`;
-    } else if (planLayoutMode === "agenda") {
-      blockPlans.forEach(plan => {
-        cardsWrap.appendChild(createAgendaListRow(plan, block));
-      });
-    } else {
-      blockPlans.forEach(plan => {
-        cardsWrap.appendChild(createChronologicalPlanCard(plan, block));
-      });
-    }
-
-    boardRoot.appendChild(section);
+    daySection.appendChild(blocksFrag);
+    boardRoot.appendChild(daySection);
   });
 
-  syncPlanLayoutButtons();
+  if (typeof syncPlanSubViewUI === "function") {
+    syncPlanSubViewUI();
+  }
   if (activeDrawerCollabId) {
     renderPlanDetailDrawer();
   }
@@ -7745,67 +7810,110 @@ window.setActiveMainTab = setActiveMainTab;
 
 
 // ============================================================================
-// CONMUTADOR TARJETAS / AGENDA COMPACTA + PANEL LATERAL DESLIZABLE
+// CLARIDAD 5.0: ITINERARIO LÍNEA DE TIEMPO + LISTA UNIFICADA "QUÉ LLEVAR"
+// + PANEL LATERAL CON MODO INVITADO LIMPIO / MODO EDICIÓN OCULTO
 // ============================================================================
-let planLayoutMode = (typeof localStorage !== "undefined" && localStorage.getItem("posada_plan_layout_v1")) || "cards";
+let planSubView = (typeof localStorage !== "undefined" && localStorage.getItem("posada_plan_subview_v5")) || "itinerary";
+let bringFilter = "missing"; // "missing" | "mine" | "all"
 let activeDrawerCollabId = null;
+let drawerEditMode = false;
 
-function syncPlanLayoutButtons() {
-  const sw = document.getElementById("planLayoutSwitcher");
-  if (!sw) return;
-  sw.querySelectorAll("[data-plan-layout]").forEach(btn => {
-    btn.classList.toggle("active", btn.getAttribute("data-plan-layout") === planLayoutMode);
-  });
+function syncPlanSubViewUI() {
+  const sw = document.getElementById("planSubViewSwitcher");
+  if (sw) {
+    sw.querySelectorAll("[data-plan-subview]").forEach(btn => {
+      btn.classList.toggle("active", btn.getAttribute("data-plan-subview") === planSubView);
+    });
+  }
+  const itPane = document.getElementById("planViewItinerary");
+  const brPane = document.getElementById("planViewBring");
+  if (itPane) itPane.classList.toggle("hidden", planSubView !== "itinerary");
+  if (brPane) brPane.classList.toggle("hidden", planSubView !== "bring");
 }
 
-function setPlanLayoutMode(mode = "cards") {
-  planLayoutMode = mode === "agenda" ? "agenda" : "cards";
-  try { localStorage.setItem("posada_plan_layout_v1", planLayoutMode); } catch (e) {}
-  syncPlanLayoutButtons();
-  renderAgendaBoards();
+function setPlanSubView(mode = "itinerary") {
+  planSubView = mode === "bring" ? "bring" : "itinerary";
+  try { localStorage.setItem("posada_plan_subview_v5", planSubView); } catch (e) {}
+  syncPlanSubViewUI();
+  if (planSubView === "bring") {
+    renderUnifiedBringList();
+  } else {
+    renderAgendaBoards();
+  }
 }
 
-function createAgendaListRow(collab, block) {
+function setBringFilter(mode = "missing") {
+  bringFilter = ["missing", "mine", "all"].includes(mode) ? mode : "missing";
+  renderUnifiedBringList();
+}
+
+function createTimelineActivityRow(collab, block) {
   const row = document.createElement("div");
   const isConfirmed = collab.decisionStatus === "confirmed";
   const votes = Array.isArray(collab.votes) ? collab.votes : [];
   const hasVoted = Boolean(currentUser && votes.some(v => (v || "").toLowerCase() === currentUser.email.toLowerCase()));
-  const totalItems = (collab.items || []).length;
-  const claimedItems = (collab.items || []).filter(i => getItemClaimers(i).length > 0).length;
+  const items = Array.isArray(collab.items) ? collab.items : [];
+  const totalItems = items.length;
+  const claimedItems = items.filter(i => getItemClaimers(i).length > 0).length;
+  const missingItems = Math.max(0, totalItems - claimedItems);
 
-  let compactCount = `${claimedItems}/${totalItems}`;
-  if (collab.specialType === "boardgames_hub") {
-    compactCount = `${(collab.boardGames || []).length} juegos`;
-  } else if (collab.specialType === "instagram_hub") {
-    compactCount = `${(collab.reels || []).length} reels`;
+  let statusSubtext = "";
+  let statusTone = "is-neutral";
+  if (collab.specialType === "instagram_hub") {
+    const nReels = (collab.reels || []).length;
+    statusSubtext = `${nReels} reels para votar${missingItems > 0 ? ` · faltan ${missingItems} cosas` : ""}`;
+  } else if (collab.specialType === "boardgames_hub") {
+    const games = collab.boardGames || [];
+    const claimedGames = games.filter(g => g.ownerName).length;
+    statusSubtext = `${games.length} juegos · ${claimedGames} con dueño`;
+  } else if (totalItems === 0) {
+    statusSubtext = "Sin insumos necesarios";
+  } else if (missingItems === 0) {
+    statusSubtext = "Todo cubierto ✓";
+    statusTone = "is-done";
+  } else {
+    statusSubtext = `Falta${missingItems === 1 ? "" : "n"} ${missingItems} de ${totalItems} por llevar`;
+    statusTone = "is-needed";
   }
 
-  row.className = `agenda-list-row ${block.theme} ${isConfirmed ? "is-decision-confirmed" : ""}`;
+  const timeLabel = collab.approxTime || block.defaultTime;
+
+  row.className = `timeline-activity-row ${block.theme} ${isConfirmed ? "is-decision-confirmed" : ""}`;
   row.setAttribute("draggable", "true");
   row.ondragstart = (e) => handlePlanCardDragStart(e, collab.id);
   row.ondragend = handlePlanCardDragEnd;
   row.onclick = () => openPlanDetailDrawer(collab.id);
 
   row.innerHTML = `
-    <div class="agenda-row-left">
-      <span class="plan-drag-handle" onclick="event.stopPropagation()" title="Arrastra para mover de horario">&#8942;&#8942;</span>
-      <span class="agenda-row-time" style="color:${block.accent};">${collab.approxTime || block.defaultTime}</span>
-      ${isConfirmed ? `<span class="plan-chosen-dot" title="Elegida"></span>` : ""}
-      <span class="agenda-row-title">${collab.title}</span>
+    <div class="timeline-time-col">
+      <span class="timeline-clock-pill" style="color:${block.accent};">${timeLabel}</span>
+      <span class="timeline-node-dot" style="background:${block.accent};"></span>
     </div>
-    <div class="agenda-row-right">
+    <div class="timeline-main-col">
+      <div class="timeline-title-line">
+        ${isConfirmed ? `<span class="plan-chosen-dot" title="Actividad elegida"></span>` : ""}
+        <span class="timeline-activity-title">${collab.title}</span>
+      </div>
+      <span class="timeline-activity-sub ${statusTone}">${statusSubtext}</span>
+    </div>
+    <div class="timeline-right-col">
       <button type="button" class="btn-vote-collab ${hasVoted ? "is-voted" : ""}" onclick="event.stopPropagation(); toggleVoteCollab(${collab.id})" title="${hasVoted ? "Quitar voto" : "Votar"}">&#9650; ${votes.length}</button>
-      <span class="plan-ultra-count">${compactCount}</span>
-      <span class="agenda-row-arrow" aria-hidden="true">&rarr;</span>
+      <span class="timeline-open-chevron" aria-hidden="true">&#8250;</span>
     </div>
   `;
   return row;
+}
+
+function toggleDrawerEditMode() {
+  drawerEditMode = !drawerEditMode;
+  renderPlanDetailDrawer();
 }
 
 function renderPlanDetailDrawer() {
   const drawer = document.getElementById("planDetailDrawer");
   const body = document.getElementById("planDetailDrawerBody");
   const lbl = document.getElementById("planDrawerBlockLabel");
+  const editBtn = document.getElementById("btnToggleDrawerEdit");
   if (!drawer || !body) return;
 
   const collab = (collaborations || []).find(c => String(c.id) === String(activeDrawerCollabId));
@@ -7815,18 +7923,233 @@ function renderPlanDetailDrawer() {
   }
 
   const block = SCHEDULE_BLOCKS.find(b => b.key === (collab.stage || "stage2")) || SCHEDULE_BLOCKS[1];
-  if (lbl) lbl.textContent = `${block.label} · ${collab.approxTime || block.defaultTime}`;
+  const timeVal = collab.approxTime || block.defaultTime;
+  if (lbl) {
+    lbl.innerHTML = `<span class="drawer-time-dot" style="background:${block.accent};"></span>${block.dayShort.toUpperCase()} &middot; ${timeVal} &middot; ${block.moment.toUpperCase()}`;
+  }
+  if (editBtn) {
+    editBtn.classList.toggle("is-active", drawerEditMode);
+    editBtn.setAttribute("aria-pressed", drawerEditMode ? "true" : "false");
+    editBtn.textContent = drawerEditMode ? "Listo" : "Editar";
+  }
 
-  expandedPlanIds.add(collab.id);
-  const fullCard = createChronologicalPlanCard(collab, block);
-  fullCard.removeAttribute("draggable");
-  fullCard.classList.add("is-in-drawer");
-  body.innerHTML = "";
-  body.appendChild(fullCard);
+  const isConfirmed = collab.decisionStatus === "confirmed";
+  const isFood = (collab.category || "").toLowerCase().includes("comida") || (collab.category || "").toLowerCase().includes("bebida");
+  const votes = Array.isArray(collab.votes) ? collab.votes : [];
+  const hasVoted = Boolean(currentUser && votes.some(v => (v || "").toLowerCase() === currentUser.email.toLowerCase()));
+  const canManage = canManagePlan(collab);
+  const items = Array.isArray(collab.items) ? collab.items : [];
+  const claimedCount = items.filter(i => getItemClaimers(i).length > 0).length;
+  const isAllComplete = items.length > 0 && claimedCount === items.length;
+
+  // Cabecera limpia del detalle
+  let html = `
+    <div class="drawer-clean-head">
+      <div class="drawer-clean-title-wrap">
+        <h3 class="drawer-clean-title">${collab.title}</h3>
+        <div class="drawer-clean-meta">
+          ${isConfirmed ? `<span class="drawer-status-chip is-chosen">Elegida</span>` : `<span class="drawer-status-chip">Propuesta</span>`}
+          <span>${collab.category || "Actividad"}</span>
+        </div>
+      </div>
+      <button type="button" class="btn-vote-collab ${hasVoted ? "is-voted" : ""}" onclick="toggleVoteCollab(${collab.id})" title="${hasVoted ? "Quitar voto" : "Votar"}">&#9650; ${votes.length}</button>
+    </div>
+  `;
+
+  // Panel de administración (SOLO visible al pulsar "Editar")
+  if (drawerEditMode) {
+    html += `
+      <div class="drawer-edit-box">
+        <div class="drawer-edit-row">
+          <label class="drawer-edit-field">
+            <span>Momento</span>
+            <select class="plan-stage-mini-select" onchange="setCollabSchedule(${collab.id}, this.value)">
+              ${SCHEDULE_BLOCKS.map(b => `<option value="${b.key}" ${b.key === (collab.stage || "stage2") ? "selected" : ""}>${b.dayShort} · ${b.moment} (${b.range})</option>`).join("")}
+            </select>
+          </label>
+          <label class="drawer-edit-field is-time">
+            <span>Hora aprox.</span>
+            <input type="time" class="drawer-time-input" value="${/^\d{2}:\d{2}$/.test(timeVal) ? timeVal : block.defaultTime}" onchange="setCollabSchedule(${collab.id}, null, this.value)" />
+          </label>
+        </div>
+        <div class="drawer-edit-actions">
+          <button type="button" class="plan-mini-btn ${isConfirmed ? "is-confirmed-btn" : ""}" onclick="setCollabDecisionStatus(${collab.id}, '${isConfirmed ? "proposed" : "confirmed"}')">
+            ${isConfirmed ? "✓ Elegida" : "Marcar elegida"}
+          </button>
+          <button type="button" class="plan-mini-btn" onclick="moveCollabOrder(${collab.id}, -1)" title="Subir orden">&#8593;</button>
+          <button type="button" class="plan-mini-btn" onclick="moveCollabOrder(${collab.id}, 1)" title="Bajar orden">&#8595;</button>
+          <button type="button" class="plan-mini-btn is-cancel-btn" onclick="setCollabDecisionStatus(${collab.id}, 'cancelled')">Descartar</button>
+          ${canManage ? `<button type="button" class="plan-mini-btn is-cancel-btn" onclick="deleteCollaboration(${collab.id}); closePlanDetailDrawer();">Eliminar</button>` : ""}
+        </div>
+      </div>
+    `;
+  }
+
+  // Sub-hub de Juegos de Mesa
+  if (collab.specialType === "boardgames_hub") {
+    const games = [...(collab.boardGames || [])].sort((a, b) => (b.votes || []).length - (a.votes || []).length);
+    html += `
+      <div class="drawer-section-block">
+        <div class="drawer-section-head">
+          <span>Juegos propuestos</span>
+          <span class="drawer-quiet-note">Sin costo &middot; $0</span>
+        </div>
+        <div class="drawer-flat-list">
+          ${games.map(g => {
+            const vCount = (g.votes || []).length;
+            const voted = Boolean(currentUser && (g.votes || []).some(v => (v || "").toLowerCase() === currentUser.email.toLowerCase()));
+            const isMineOwner = Boolean(currentUser && (g.ownerEmail || "").toLowerCase() === currentUser.email.toLowerCase());
+            return `
+              <div class="drawer-flat-row">
+                <div class="drawer-flat-left">
+                  <button type="button" class="btn-vote-collab ${voted ? "is-voted" : ""}" onclick="toggleVoteBoardGame(${collab.id}, '${g.id}')">&#9650; ${vCount}</button>
+                  <span class="drawer-item-name">${g.name}</span>
+                </div>
+                <button type="button" class="clarity-claim-btn ${g.ownerName ? (isMineOwner ? "is-mine" : "is-claimed") : ""}" onclick="toggleClaimBoardGame(${collab.id}, '${g.id}')">
+                  ${g.ownerName ? (isMineOwner ? "✓ Lo llevo" : g.ownerName) : "Yo lo llevo"}
+                </button>
+              </div>
+            `;
+          }).join("")}
+        </div>
+        <form class="add-subitem-row" style="margin-top:10px;" onsubmit="addBoardGameOption(event, ${collab.id})">
+          <input type="text" id="newBoardGameInput_${collab.id}" class="add-subitem-input" placeholder="+ Proponer o pedir otro juego (ej. Catan, Dixit)..." required>
+          <button type="submit" class="btn btn-secondary btn-sm">Agregar</button>
+        </form>
+      </div>
+    `;
+  }
+
+  // Sub-hub de Dinámicas de Instagram (Reels)
+  if (collab.specialType === "instagram_hub") {
+    const reels = [...(collab.reels || [])].sort((a, b) => (b.votes || []).length - (a.votes || []).length);
+    html += `
+      <div class="drawer-section-block">
+        <div class="drawer-section-head">
+          <span>Reels propuestos (${reels.length})</span>
+          <span class="drawer-quiet-note">Mira y vota tus favoritos</span>
+        </div>
+        <div class="drawer-flat-list">
+          ${reels.map(r => {
+            const vCount = (r.votes || []).length;
+            const voted = Boolean(currentUser && (r.votes || []).some(v => (v || "").toLowerCase() === currentUser.email.toLowerCase()));
+            return `
+              <div class="drawer-flat-row">
+                <div class="drawer-flat-left">
+                  <button type="button" class="btn-vote-collab ${voted ? "is-voted" : ""}" onclick="toggleVoteInstagramReel(${collab.id}, '${r.id}')">&#9650; ${vCount}</button>
+                  <span class="drawer-item-name">${r.title}</span>
+                </div>
+                <div class="drawer-flat-right">
+                  <a href="${r.url}" target="_blank" rel="noopener noreferrer" class="clarity-link-btn">Ver &#8599;</a>
+                  ${drawerEditMode ? `<button type="button" class="plan-mini-btn" onclick="renameInstagramReel(${collab.id}, '${r.id}')">Nombrar</button>` : ""}
+                </div>
+              </div>
+            `;
+          }).join("")}
+        </div>
+        <form class="add-subitem-row" style="margin-top:10px; flex-wrap:wrap;" onsubmit="addInstagramReelOption(event, ${collab.id})">
+          <input type="url" id="newReelUrl_${collab.id}" class="add-subitem-input" placeholder="Pegar link de Instagram Reel..." required>
+          <input type="text" id="newReelTitle_${collab.id}" class="add-subitem-input" placeholder="Nombre corto (opcional)" style="max-width:160px;">
+          <button type="submit" class="btn btn-secondary btn-sm">+ Link</button>
+        </form>
+      </div>
+    `;
+  }
+
+  // Lista limpia de insumos de la actividad
+  if (items.length > 0 || drawerEditMode) {
+    const itemsHtml = items.map(item => {
+      const claimers = getItemClaimers(item);
+      const isClaimed = claimers.length > 0;
+      const isMineClaim = Boolean(
+        currentUser &&
+        claimers.some(c =>
+          (c.email && c.email.toLowerCase() === currentUser.email.toLowerCase()) ||
+          (c.name && c.name.toLowerCase() === currentUser.name.toLowerCase())
+        )
+      );
+      const canJoinShared = isAllComplete && isClaimed && !isMineClaim;
+      const nonEdible = isNonEdibleItem(item);
+      const portionHint = isFood && !nonEdible ? estimateConsumableFor13(item.name) : "";
+      const quietSub = [nonEdible ? "Sin costo" : "", portionHint].filter(Boolean).join(" · ");
+      const claimersLabel = claimers.map(c => c.name).join(" + ");
+      const isEditingItem = editingSubItem && editingSubItem.collabId === collab.id && String(editingSubItem.itemId) === String(item.id);
+
+      if (isEditingItem) {
+        return `
+          <div class="drawer-flat-row">
+            <form class="edit-subitem-form" style="width:100%;" onsubmit="event.preventDefault(); saveEditSubItem(${collab.id}, '${item.id}');">
+              <input type="text" id="editSubItemInput_${collab.id}_${item.id}" class="edit-subitem-input" value="${item.name.replace(/"/g, '&quot;')}" required />
+              <div class="edit-subitem-actions">
+                <button type="submit" class="btn-subitem-icon save" title="Guardar">&#10004;</button>
+                <button type="button" class="btn-subitem-icon cancel" onclick="cancelEditSubItem()" title="Cancelar">&#10005;</button>
+              </div>
+            </form>
+          </div>
+        `;
+      }
+
+      const editControlsHtml = drawerEditMode ? `
+        <div class="drawer-item-edit-tools">
+          <button type="button" class="btn-toggle-non-edible" onclick="toggleItemNonEdible(${collab.id}, '${item.id}')" title="${nonEdible ? 'Marcar con costo' : 'Marcar sin costo ($0)'}">${nonEdible ? '$+' : '$0'}</button>
+          ${canManage ? `
+            <button type="button" class="subitem-btn-icon move" onclick="openMoveSubItemModal(${collab.id}, '${item.id}')" title="Mover">&#8644;</button>
+            <button type="button" class="subitem-btn-icon edit" onclick="startEditSubItem(${collab.id}, '${item.id}')" title="Editar">&#9998;</button>
+            <button type="button" class="subitem-btn-icon delete" onclick="deleteSubItem(${collab.id}, '${item.id}')" title="Eliminar">&times;</button>
+          ` : ""}
+        </div>
+      ` : "";
+
+      let ctaHtml = "";
+      if (isMineClaim) {
+        ctaHtml = `<button type="button" class="clarity-claim-btn is-mine" onclick="toggleClaimItem(${collab.id}, '${item.id}')" title="Clic para soltar">&#10003; Lo llevo</button>`;
+      } else if (isClaimed) {
+        ctaHtml = `
+          <div class="drawer-flat-right">
+            <span class="clarity-claimed-name">${claimersLabel}</span>
+            ${canJoinShared ? `<button type="button" class="clarity-claim-btn is-subtle" onclick="toggleClaimItem(${collab.id}, '${item.id}')">+ Sumarme</button>` : ""}
+          </div>
+        `;
+      } else {
+        ctaHtml = `<button type="button" class="clarity-claim-btn" onclick="toggleClaimItem(${collab.id}, '${item.id}')">Yo lo llevo</button>`;
+      }
+
+      return `
+        <div class="drawer-flat-row ${isClaimed ? "is-covered" : ""}">
+          <div class="drawer-item-info">
+            <span class="drawer-item-name">${item.name}</span>
+            ${quietSub ? `<span class="drawer-item-sub">${quietSub}</span>` : ""}
+            ${editControlsHtml}
+          </div>
+          ${ctaHtml}
+        </div>
+      `;
+    }).join("");
+
+    html += `
+      <div class="drawer-section-block">
+        <div class="drawer-section-head">
+          <span>Qué se necesita (${claimedCount}/${items.length})</span>
+        </div>
+        ${items.length === 0
+          ? `<p class="drawer-empty-note">Sin insumos todavía. Agrega uno abajo.</p>`
+          : `<div class="drawer-flat-list">${itemsHtml}</div>`}
+        ${drawerEditMode ? `
+          <form class="add-subitem-row" style="margin-top:12px;" onsubmit="addSubItemToPlan(event, ${collab.id})">
+            <input type="text" id="newSubItem_${collab.id}" class="add-subitem-input" placeholder="+ Agregar insumo o tarea..." required>
+            <button type="submit" class="btn btn-secondary btn-sm">Agregar</button>
+          </form>
+        ` : ""}
+      </div>
+    `;
+  }
+
+  body.innerHTML = html;
 }
 
 function openPlanDetailDrawer(collabId) {
   activeDrawerCollabId = collabId;
+  drawerEditMode = false;
   renderPlanDetailDrawer();
   const drawer = document.getElementById("planDetailDrawer");
   const backdrop = document.getElementById("planDetailDrawerBackdrop");
@@ -7842,6 +8165,7 @@ function openPlanDetailDrawer(collabId) {
 
 function closePlanDetailDrawer() {
   activeDrawerCollabId = null;
+  drawerEditMode = false;
   const drawer = document.getElementById("planDetailDrawer");
   const backdrop = document.getElementById("planDetailDrawerBackdrop");
   if (drawer) {
@@ -7854,6 +8178,239 @@ function closePlanDetailDrawer() {
   }
 }
 
-window.setPlanLayoutMode = setPlanLayoutMode;
+// --- SUB-VISTA UNIFICADA: QUÉ LLEVAR (ACTIVIDADES + JUEGOS + BÁSICOS DE CASA) ---
+function renderUnifiedBringList() {
+  const listEl = document.getElementById("unifiedBringList");
+  const badgeEl = document.getElementById("bringMissingBadge");
+  const statsEl = document.getElementById("bringProgressStats");
+  const fillEl = document.getElementById("bringProgressFill");
+  const filterBar = document.getElementById("bringFilterBar");
+
+  const entries = [];
+  let totalSlots = 0;
+  let filledSlots = 0;
+  const myEmail = (currentUser && currentUser.email || "").toLowerCase();
+  const myName = (currentUser && currentUser.name || "").toLowerCase();
+
+  const matchesMe = (cl) => Boolean(
+    currentUser && (
+      (cl.email && cl.email.toLowerCase() === myEmail) ||
+      (!cl.email && cl.name && cl.name.toLowerCase() === myName)
+    )
+  );
+
+  // 1. Insumos de actividades activas
+  (collaborations || []).forEach(c => {
+    if (c.decisionStatus === "cancelled") return;
+    const block = SCHEDULE_BLOCKS.find(b => b.key === (c.stage || "stage2")) || SCHEDULE_BLOCKS[1];
+    const timeTag = `${block.dayShort} ${c.approxTime || block.defaultTime}`;
+    const isFood = (c.category || "").toLowerCase().includes("comida") || (c.category || "").toLowerCase().includes("bebida");
+
+    (c.items || []).forEach(it => {
+      const claimers = getItemClaimers(it);
+      const isCovered = claimers.length > 0;
+      const isMine = claimers.some(matchesMe);
+      const nonEdible = isNonEdibleItem(it);
+      const qtyHint = isFood && !nonEdible ? estimateConsumableFor13(it.name) : "";
+      totalSlots += 1;
+      if (isCovered) filledSlots += 1;
+
+      entries.push({
+        kind: "collab_item",
+        name: it.name,
+        sourceTitle: c.title,
+        timeTag,
+        collabId: c.id,
+        itemId: it.id,
+        claimers,
+        targetQty: 1,
+        remaining: isCovered ? 0 : 1,
+        isCovered,
+        isMine,
+        nonEdible,
+        qtyHint,
+        accent: block.accent
+      });
+    });
+
+    // Juegos de mesa (sin costo $0)
+    (c.boardGames || []).forEach(bg => {
+      const isCovered = Boolean(bg.ownerName);
+      const isMine = Boolean(currentUser && (bg.ownerEmail || "").toLowerCase() === myEmail);
+      const claimers = isCovered ? [{ name: bg.ownerName, email: bg.ownerEmail || "" }] : [];
+      totalSlots += 1;
+      if (isCovered) filledSlots += 1;
+
+      entries.push({
+        kind: "board_game",
+        name: bg.name,
+        sourceTitle: c.title,
+        timeTag,
+        collabId: c.id,
+        itemId: bg.id,
+        claimers,
+        targetQty: 1,
+        remaining: isCovered ? 0 : 1,
+        isCovered,
+        isMine,
+        nonEdible: true,
+        qtyHint: "",
+        accent: block.accent
+      });
+    });
+  });
+
+  // 2. Básicos de la Casa
+  const addList = Array.isArray(additionalsList) ? additionalsList : [];
+  const allBasicsMet = addList.length > 0 && addList.every(a => getItemClaimers(a).length >= Math.max(1, Number(a.targetQty) || 1));
+
+  addList.forEach(add => {
+    const targetQty = Math.max(1, Number(add.targetQty) || 1);
+    const claimers = getItemClaimers(add);
+    const remaining = Math.max(0, targetQty - claimers.length);
+    const isCovered = remaining === 0;
+    const isMine = claimers.some(matchesMe);
+    const nonEdible = isNonEdibleItem(add);
+    totalSlots += targetQty;
+    filledSlots += Math.min(claimers.length, targetQty);
+
+    entries.push({
+      kind: "additional",
+      name: add.name,
+      sourceTitle: "Básico de casa",
+      timeTag: "Todo el fin",
+      itemId: add.id,
+      claimers,
+      targetQty,
+      remaining,
+      isCovered,
+      isMine,
+      canJoinExtra: allBasicsMet && isCovered && !isMine,
+      nonEdible,
+      qtyHint: add.qtyHint || "",
+      accent: "#008F7A"
+    });
+  });
+
+  const missingEntries = entries.filter(e => !e.isCovered);
+  const myEntries = entries.filter(e => e.isMine);
+  const coveredEntries = entries.filter(e => e.isCovered);
+  const missingSlotsTotal = Math.max(0, totalSlots - filledSlots);
+  const pct = totalSlots > 0 ? Math.min(100, Math.round((filledSlots / totalSlots) * 100)) : 0;
+
+  if (badgeEl) {
+    badgeEl.textContent = String(missingSlotsTotal);
+    badgeEl.classList.toggle("is-done", missingSlotsTotal === 0);
+  }
+  if (statsEl) statsEl.textContent = `${filledSlots} / ${totalSlots} listos (${pct}%)`;
+  if (fillEl) fillEl.style.width = `${pct}%`;
+
+  if (filterBar) {
+    filterBar.querySelectorAll("[data-bring-filter]").forEach(btn => {
+      const f = btn.getAttribute("data-bring-filter");
+      btn.classList.toggle("active", f === bringFilter);
+      if (f === "missing") btn.textContent = `Faltan (${missingEntries.length})`;
+      if (f === "mine") btn.textContent = `Mis cosas (${myEntries.length})`;
+      if (f === "all") btn.textContent = `Todo (${entries.length})`;
+    });
+  }
+
+  if (!listEl) return;
+
+  const renderBringRow = (e) => {
+    const safeId = String(e.itemId).replace(/'/g, "\\'");
+    let onClickAction = "";
+    if (e.kind === "additional") {
+      onClickAction = `toggleClaimAdditional('${safeId}')`;
+    } else if (e.kind === "board_game") {
+      onClickAction = `toggleClaimBoardGame(${e.collabId}, '${safeId}')`;
+    } else {
+      onClickAction = `toggleClaimItem(${e.collabId}, '${safeId}')`;
+    }
+
+    const sourceHtml = e.collabId
+      ? `<button type="button" class="bring-source-link" onclick="openPlanDetailDrawer(${e.collabId})"><span class="bring-time-tag" style="color:${e.accent};">${e.timeTag}</span> &middot; ${e.sourceTitle}</button>`
+      : `<span class="bring-source-static">${e.sourceTitle}</span>`;
+
+    const metaBits = [];
+    if (e.nonEdible) metaBits.push("Sin costo");
+    else if (e.qtyHint) metaBits.push(e.qtyHint);
+    if (e.targetQty > 1) {
+      metaBits.push(e.remaining > 0 ? `Falta${e.remaining === 1 ? "" : "n"} ${e.remaining} de ${e.targetQty}` : `${e.claimers.length}/${e.targetQty}`);
+    }
+
+    const claimersText = e.claimers.length > 0
+      ? `<span class="bring-claimers-text">${e.claimers.map(c => c.name).join(", ")}</span>`
+      : "";
+
+    let btnHtml = "";
+    if (e.isMine) {
+      btnHtml = `<button type="button" class="clarity-claim-btn is-mine" onclick="${onClickAction}" title="Clic para liberar">&#10003; Lo llevo</button>`;
+    } else if (!e.isCovered) {
+      btnHtml = `<button type="button" class="clarity-claim-btn" onclick="${onClickAction}">Yo lo llevo</button>`;
+    } else if (e.canJoinExtra) {
+      btnHtml = `<button type="button" class="clarity-claim-btn is-subtle" onclick="${onClickAction}">+ Sumarme</button>`;
+    } else {
+      btnHtml = `<span class="bring-covered-check">&#10003; Listo</span>`;
+    }
+
+    return `
+      <div class="clarity-bring-row ${e.isCovered ? "is-covered" : "is-missing"}">
+        <div class="clarity-bring-left">
+          <span class="clarity-bring-name">${e.name}</span>
+          <div class="clarity-bring-sub">
+            ${sourceHtml}
+            ${metaBits.length > 0 ? `<span class="bring-meta-sep">&middot;</span><span>${metaBits.join(" · ")}</span>` : ""}
+          </div>
+        </div>
+        <div class="clarity-bring-right">
+          ${claimersText}
+          ${btnHtml}
+        </div>
+      </div>
+    `;
+  };
+
+  if (bringFilter === "missing") {
+    if (missingEntries.length === 0) {
+      listEl.innerHTML = `<div class="clarity-empty-state">Todo está cubierto por ahora. <button type="button" class="btn btn-secondary btn-sm" style="margin-left:8px;" onclick="setBringFilter('all')">Ver lista completa</button></div>`;
+    } else {
+      listEl.innerHTML = missingEntries.map(renderBringRow).join("");
+    }
+  } else if (bringFilter === "mine") {
+    if (!currentUser) {
+      listEl.innerHTML = `<div class="clarity-empty-state">Inicia sesión para ver tus insumos apartados. <button type="button" class="btn btn-secondary btn-sm" style="margin-left:8px;" onclick="openModal('modalAuth')">Iniciar sesión</button></div>`;
+    } else if (myEntries.length === 0) {
+      listEl.innerHTML = `<div class="clarity-empty-state">Aún no has apartado nada. <button type="button" class="btn btn-secondary btn-sm" style="margin-left:8px;" onclick="setBringFilter('missing')">Ver qué falta</button></div>`;
+    } else {
+      listEl.innerHTML = myEntries.map(renderBringRow).join("");
+    }
+  } else {
+    const openHtml = missingEntries.length > 0
+      ? `<div class="clarity-bring-group-label">Faltan por cubrir (${missingEntries.length})</div>${missingEntries.map(renderBringRow).join("")}`
+      : "";
+    const doneHtml = coveredEntries.length > 0
+      ? `<details class="clarity-covered-details" ${missingEntries.length === 0 ? "open" : ""}>
+           <summary class="clarity-covered-summary"><span>Ya cubiertos (${coveredEntries.length})</span><span>Ver &#9662;</span></summary>
+           <div class="clarity-covered-body">${coveredEntries.map(renderBringRow).join("")}</div>
+         </details>`
+      : "";
+    listEl.innerHTML = (openHtml + doneHtml) || `<div class="clarity-empty-state">Aún no hay insumos registrados.</div>`;
+  }
+}
+
+// Cerrar panel lateral con tecla Escape
+if (typeof document !== "undefined") {
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && activeDrawerCollabId) {
+      closePlanDetailDrawer();
+    }
+  });
+}
+
+window.setPlanSubView = setPlanSubView;
+window.setBringFilter = setBringFilter;
+window.toggleDrawerEditMode = toggleDrawerEditMode;
 window.openPlanDetailDrawer = openPlanDetailDrawer;
 window.closePlanDetailDrawer = closePlanDetailDrawer;
+window.setPlanLayoutMode = (m) => setPlanSubView(m === "bring" ? "bring" : "itinerary");

@@ -8,7 +8,7 @@
   <link rel="apple-touch-icon" href="favicon.svg?v=1">
   <meta name="theme-color" content="#00A896">
 
-  <link rel="stylesheet" href="css/style.css?v=20261128_03">
+  <link rel="stylesheet" href="css/style.css?v=20261129_05">
 
   <meta property="og:title" content="Posada Chelem 2026">
   <meta property="og:description" content="Organización minimalista por horarios, votaciones, caravana y gastos para la posada en Chelem.">
@@ -33,33 +33,25 @@
     </div>
   </header>
 
-  <!-- HERO COMPACTO CON CUENTA REGRESIVA SOBRIA -->
-  <section class="hero-clean hero-zen container">
-    <div class="hero-zen-top">
-      <div class="hero-meta-pill">
+  <!-- HERO EDITORIAL ULTRA-COMPACTO EN 1 FRANJA -->
+  <section class="hero-clean hero-clarity container">
+    <div class="hero-clarity-left">
+      <h1 class="hero-headline hero-headline-clarity">Posada <em>Chelem</em></h1>
+      <div class="hero-meta-inline">
         <span class="meta-dot"></span>
-        <span id="heroMetaText">Casa de Reyvell &bull; Sábado 19/DIC/26</span>
+        <span id="heroMetaText">Casa de Reyvell &bull; S&aacute;b 19 Dic 2026</span>
       </div>
-      <h1 class="hero-headline hero-headline-zen">Posada <em>Chelem</em></h1>
     </div>
 
-    <div class="countdown-wrap countdown-compact" aria-label="Cuenta regresiva para la posada">
-      <div class="cd-card">
-        <div id="cdDays" class="cd-number">--</div>
-        <div class="cd-unit">Días</div>
-      </div>
-      <div class="cd-card">
-        <div id="cdHours" class="cd-number">--</div>
-        <div class="cd-unit">Horas</div>
-      </div>
-      <div class="cd-card">
-        <div id="cdMins" class="cd-number">--</div>
-        <div class="cd-unit">Min</div>
-      </div>
-      <div class="cd-card">
-        <div id="cdSecs" class="cd-number">--</div>
-        <div class="cd-unit">Seg</div>
-      </div>
+    <div class="countdown-inline-strip" aria-label="Cuenta regresiva para la posada">
+      <span class="cd-inline-label">Faltan</span>
+      <span class="cd-inline-group"><strong id="cdDays">--</strong><small>d</small></span>
+      <span class="cd-inline-sep" aria-hidden="true">&middot;</span>
+      <span class="cd-inline-group"><strong id="cdHours">--</strong><small>h</small></span>
+      <span class="cd-inline-sep" aria-hidden="true">&middot;</span>
+      <span class="cd-inline-group"><strong id="cdMins">--</strong><small>m</small></span>
+      <span class="cd-inline-sep" aria-hidden="true">&middot;</span>
+      <span class="cd-inline-group"><strong id="cdSecs">--</strong><small>s</small></span>
     </div>
   </section>
 
@@ -90,76 +82,80 @@
        ==================================================================== -->
   <main id="mainAgendaSection" class="container minimal-main-stack">
 
-    <!-- PESTAÑA 1: PLAN & HORARIOS (TABLERO CRONOLÓGICO UNIFICADO + BÁSICOS) -->
+    <!-- PESTAÑA 1: PLAN (ITINERARIO CRONOLÓGICO LIMPIO + LISTA UNIFICADA "QUÉ LLEVAR") -->
     <div id="panePlan" data-main-tab-pane="tab-plan" class="zen-tab-pane">
-      <section id="activitiesSection" class="minimal-section activities-section">
-        <div id="plansIntroAnchor" class="section-head-row plan-head-minimal">
-          <h2 class="section-title">Plan</h2>
+      <section id="activitiesSection" class="minimal-section activities-section clarity-plan-section">
+        <div id="plansIntroAnchor" class="clarity-plan-topbar">
+          <div id="planSubViewSwitcher" class="clarity-mode-switcher" role="tablist" aria-label="Cambiar entre Itinerario y Qué llevar">
+            <button type="button" class="clarity-mode-btn active" data-plan-subview="itinerary" onclick="setPlanSubView('itinerary')">
+              <span>Itinerario</span>
+            </button>
+            <button type="button" class="clarity-mode-btn" data-plan-subview="bring" onclick="setPlanSubView('bring')">
+              <span>Qu&eacute; llevar</span>
+              <strong id="bringMissingBadge" class="clarity-mode-badge">0</strong>
+            </button>
+          </div>
 
-          <div class="plans-toolbar-actions">
-            <div id="planLayoutSwitcher" class="agenda-view-switcher" role="tablist" aria-label="Formato de vista">
-              <button type="button" class="agenda-view-pill active" data-plan-layout="cards" onclick="setPlanLayoutMode('cards')">Tarjetas</button>
-              <button type="button" class="agenda-view-pill" data-plan-layout="agenda" onclick="setPlanLayoutMode('agenda')">Agenda</button>
-            </div>
+          <button type="button" class="btn btn-pusio btn-sm clarity-propose-btn" onclick="focusPusioWithPrompt('')">+ Proponer</button>
+        </div>
 
-            <div id="agendaViewFilterBar" class="agenda-view-switcher" role="tablist" aria-label="Filtrar actividades">
+        <!-- SUB-VISTA A: ITINERARIO (LÍNEA DE TIEMPO SÚPER CLARA POR DÍA Y MOMENTO) -->
+        <div id="planViewItinerary" class="clarity-subview-pane">
+          <div class="clarity-filter-strip">
+            <div id="agendaViewFilterBar" class="clarity-filter-pills" role="tablist" aria-label="Filtrar itinerario">
               <button type="button" class="agenda-view-pill active" data-board-view="all" onclick="setAgendaBoardView('all')">Todo</button>
               <button type="button" class="agenda-view-pill" data-board-view="confirmed" onclick="setAgendaBoardView('confirmed')">Elegidas</button>
               <button type="button" class="agenda-view-pill" data-board-view="food" onclick="setAgendaBoardView('food')">Comida</button>
               <button type="button" class="agenda-view-pill" data-board-view="activity" onclick="setAgendaBoardView('activity')">Juegos &amp; DJ</button>
-              <button type="button" class="agenda-view-pill" data-board-view="unclaimed" onclick="setAgendaBoardView('unclaimed')">Sin responsable</button>
-              <button type="button" class="agenda-view-pill" data-board-view="mine" onclick="setAgendaBoardView('mine')">Mis insumos</button>
             </div>
-
-            <button type="button" class="btn btn-pusio btn-sm" onclick="focusPusioWithPrompt('')">+ Proponer</button>
+            <span class="clarity-subtle-hint">Toca una actividad para ver detalles o participar</span>
           </div>
+
+          <!-- LÍNEA DE TIEMPO EDITORIAL POR DÍA Y BLOQUE HORARIO -->
+          <div id="chronologicalBoardRoot" class="chronological-board-root clarity-timeline-root"></div>
+
+          <!-- CAJÓN COLAPSABLE DE ACTIVIDADES DESCARTADAS / CANCELADAS -->
+          <details id="cancelledPlansDrawer" class="cancelled-drawer schedule-block-drop" ondragover="handleScheduleBlockDragOver(event)" ondragleave="handleScheduleBlockDragLeave(event)" ondrop="handleScheduleBlockDrop(event, 'cancelled')">
+            <summary class="cancelled-drawer-summary">
+              <span>Descartadas (<strong id="cancelledPlansCount">0</strong>)</span>
+              <span class="timeline-collapsible-toggle">Ver &#9662;</span>
+            </summary>
+            <div id="cancelledPlansContainer" class="cancelled-drawer-body"></div>
+          </details>
         </div>
 
-        <!-- TABLERO CRONOLÓGICO UNIFICADO POR 4 BLOQUES HORARIOS -->
-        <div id="chronologicalBoardRoot" class="chronological-board-root"></div>
-
-        <!-- CAJÓN COLAPSABLE DE ACTIVIDADES DESCARTADAS / CANCELADAS -->
-        <details id="cancelledPlansDrawer" class="cancelled-drawer schedule-block-drop" ondragover="handleScheduleBlockDragOver(event)" ondragleave="handleScheduleBlockDragLeave(event)" ondrop="handleScheduleBlockDrop(event, 'cancelled')">
-          <summary class="cancelled-drawer-summary">
-            <span>Descartadas / Canceladas (<strong id="cancelledPlansCount">0</strong>)</span>
-            <span class="timeline-collapsible-toggle">Ver &#9662;</span>
-          </summary>
-          <div id="cancelledPlansContainer" class="cancelled-drawer-body"></div>
-        </details>
-
-        <!-- BÁSICOS DE LA CASA INTEGRADOS -->
-        <div id="additionalsSection" class="additionals-integrated-block">
-          <div class="additionals-header">
-            <div>
-              <span class="section-eyebrow">B&aacute;sicos para 13 personas &bull; Trae tu Yeti</span>
-              <h3 class="agenda-column-title">B&aacute;sicos de la Casa</h3>
+        <!-- SUB-VISTA B: QUÉ LLEVAR (INSUMOS DE ACTIVIDADES + BÁSICOS DE LA CASA EN 1 SOLO LUGAR) -->
+        <div id="planViewBring" class="clarity-subview-pane hidden">
+          <div class="clarity-bring-head">
+            <div id="bringFilterBar" class="clarity-filter-pills" role="tablist" aria-label="Filtrar qué llevar">
+              <button type="button" class="agenda-view-pill active" data-bring-filter="missing" onclick="setBringFilter('missing')">Faltan</button>
+              <button type="button" class="agenda-view-pill" data-bring-filter="mine" onclick="setBringFilter('mine')">Mis cosas</button>
+              <button type="button" class="agenda-view-pill" data-bring-filter="all" onclick="setBringFilter('all')">Todo</button>
             </div>
-            <div class="additionals-progress-box">
-              <span id="additionalsProgressStats" class="additionals-progress-stats">0 / 18 (0%)</span>
-              <div class="transport-capacity-track additionals-progress-track">
-                <div id="additionalsProgressFill" class="transport-capacity-fill" style="width:0%;"></div>
+
+            <div class="clarity-bring-progress">
+              <span id="bringProgressStats" class="clarity-bring-stats">0 / 0 listos</span>
+              <div class="transport-capacity-track clarity-thin-track">
+                <div id="bringProgressFill" class="transport-capacity-fill" style="width:0%;"></div>
               </div>
             </div>
           </div>
 
-          <div class="pantry-toolbar-row">
-            <div id="additionalsFilterBar" class="pantry-filter-bar" role="tablist" aria-label="Filtrar básicos">
-              <button type="button" class="pantry-filter-pill active" data-filter="all" onclick="setAdditionalsFilter('all')">Todos</button>
-              <button type="button" class="pantry-filter-pill" data-filter="missing" onclick="setAdditionalsFilter('missing')">Faltan</button>
-              <button type="button" class="pantry-filter-pill" data-filter="ready" onclick="setAdditionalsFilter('ready')">Listos</button>
-            </div>
+          <div class="clarity-yeti-note">
+            <span>Trae tu propio termo / Yeti &middot; Sin vasos desechables &middot; Equipo y montaje = $0</span>
           </div>
 
-          <div id="additionalsBoardContainer" class="additionals-grid"></div>
+          <!-- LISTA UNIFICADA LIMPIA DE INSUMOS Y BÁSICOS -->
+          <div id="unifiedBringList" class="clarity-bring-list"></div>
 
-          <form class="additionals-add-form" onsubmit="addCustomAdditional(event)">
-            <input type="text" id="newAdditionalName" class="add-subitem-input" placeholder="+ Agregar otro básico (ej. Servilletas, café, bloqueador)..." required />
+          <form class="additionals-add-form clarity-add-basic-form" onsubmit="addCustomAdditional(event)">
+            <input type="text" id="newAdditionalName" class="add-subitem-input" placeholder="+ Agregar otro básico de casa (ej. café, bloqueador, servilletas)..." required />
             <select id="newAdditionalQty" class="form-input additionals-qty-select" title="Cantidad de personas necesarias">
               <option value="1">1 pers.</option>
               <option value="2" selected>2 pers.</option>
               <option value="3">3 pers.</option>
             </select>
-            <button type="submit" class="btn btn-pusio btn-sm">Agregar</button>
+            <button type="submit" class="btn btn-secondary btn-sm">Agregar</button>
           </form>
         </div>
       </section>
@@ -194,6 +190,7 @@
         </div>
 
         <div class="epic-tier-legend" aria-label="Escala de rangos de aporte">
+          <span class="tier-pill tier-organizer"><i class="tier-dot"></i>&#10022; Organizador</span>
           <span class="tier-pill tier-leader"><i class="tier-dot"></i>Líder</span>
           <span class="tier-pill tier-pillar"><i class="tier-dot"></i>Pilar</span>
           <span class="tier-pill tier-booster"><i class="tier-dot"></i>Impulsor</span>
@@ -747,12 +744,15 @@
     </div>
   </div>
 
-  <!-- PANEL LATERAL LIMPIO PARA VISTA AGENDA -->
+  <!-- PANEL LATERAL LIMPIO PARA DETALLE DE ACTIVIDAD -->
   <div id="planDetailDrawerBackdrop" class="plan-drawer-backdrop" aria-hidden="true" onclick="closePlanDetailDrawer()"></div>
   <aside id="planDetailDrawer" class="plan-detail-drawer" aria-hidden="true" aria-label="Detalle de actividad">
     <div class="plan-drawer-header">
-      <span id="planDrawerBlockLabel" class="section-eyebrow" style="margin:0;">Detalle de actividad</span>
-      <button type="button" class="modal-close-btn" onclick="closePlanDetailDrawer()" title="Cerrar panel">&times;</button>
+      <span id="planDrawerBlockLabel" class="plan-drawer-time-pill">Detalle de actividad</span>
+      <div class="plan-drawer-header-actions">
+        <button type="button" id="btnToggleDrawerEdit" class="plan-drawer-edit-btn" onclick="toggleDrawerEditMode()" aria-pressed="false" title="Mostrar u ocultar controles de edición">Editar</button>
+        <button type="button" class="modal-close-btn" onclick="closePlanDetailDrawer()" title="Cerrar panel">&times;</button>
+      </div>
     </div>
     <div id="planDetailDrawerBody" class="plan-drawer-body"></div>
   </aside>
@@ -761,6 +761,6 @@
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="js/bottts_parts.js?v=20261119_0358"></script>
-  <script src="js/app.js?v=20261128_03"></script>
+  <script src="js/app.js?v=20261129_05"></script>
 </body>
 </html>

@@ -102,7 +102,13 @@ NON_EDIBLE_RE = re.compile(
     r"cable|hdmi|extensi[oó]n|multicontacto|regulador|cargador|adaptador|hielera|silla|mesa|"
     r"toldo|sombrilla|asador|parrilla|pinzas|juego\s*de\s*mesa|cartas|baraja|jenga|\buno\b|"
     r"pelota|bal[oó]n|c[aá]mara|tripi[eé]|l[aá]mpara|linterna|ventilador|cobija|sleeping|"
-    r"tienda\s*de\s*campa[ñn]a|toalla|yeti|termo|guitarra|instrumento",
+    r"tienda\s*de\s*campa[ñn]a|toalla|yeti|termo|guitarra|instrumento|"
+    r"montaje|armado|armar|instalaci[oó]n|instalar|coordinaci[oó]n|coordinar|organizaci[oó]n|"
+    r"organizar|log[ií]stica|acomodo|acomodar|limpieza|limpiar|recoger|set\s*up|setup|"
+    r"participaci[oó]n|participar|inscripci[oó]n|inscribir|jugar|jugador|retas?|torneo|"
+    r"competir|moderador|\bhost\b|anfitri[oó]n|[aá]rbitro|juez|animaci[oó]n|animador|"
+    r"din[aá]mica|castigo|votaci[oó]n|asistencia|presencia|apoyo|ayuda|staff|playlist|"
+    r"m[uú]sica|iluminaci[oó]n|luces|bracket|llave|marcador|puntaje|registro",
     re.IGNORECASE,
 )
 

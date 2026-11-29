@@ -1,8 +1,8 @@
 # Checkpoint — Rediseño Minimalista Posada Chelem 2026
 
-**Última actualización:** 2026-11-28  
-**Estado actual:** **Rediseño Minimalista 3.0 completado y validado (Pasos 1 al 6)**  
-**Modo de trabajo preferido por el usuario:** Paso por paso (pedir confirmación antes de cada paso).
+**Última actualización:** 2026-11-29  
+**Estado actual:** **Rediseño Conceptual Claridad 5.0 completado y validado** (Itinerario Línea de Tiempo por Día y Momento + Lista Unificada Qué Llevar + Modo Edición Oculto + Firma Exclusiva de Organizador Blanco & Azul Celeste Lumínico)  
+**Modo de trabajo preferido por el usuario:** Hacer todo sin consultar (confirmado en sesión 2026-11-29).
 
 ---
 
@@ -58,6 +58,20 @@
   - Exportación nativa **PNG HD 2x** (`exportVisualSummaryPng()` sobre `<canvas>` sin dependencias externas ni errores CORS) + texto formateado para **WhatsApp** (`shareVisualSummaryWhatsApp()`).
   - `renderDynamicSparks()` actualizado en el panel flotante de Pus.io para mostrar chips de brechas organizacionales en vivo (asientos faltantes, insumos sin responsable, invitados por confirmar) + sugerencias frescas no duplicadas.
 - [x] **Paso 6 — Validación (`node --check`, `py_compile`, `tests/test_backend_headless.py` 8/8 OK, Google OAuth `ERR-070` intacto, 0 `backdrop-filter`) y commit/push**
+- [x] **Zen 4.0 / 4.1 (`1290d62`, `ad0ad72`)** — Aporte Integral, 4 bloques horarios, DJ sets, 10 Reels IG, Juegos de Mesa con sub-votación, sin barra de clima, tarjetas de 1 fila por horario, vista Agenda + panel lateral y Pus.io animado.
+- [x] **Zen 4.2 (Ajustes de Líder, Montaje/Participación `$0` y consistencia)**
+  - `js/app.js`: Organizador (`titorvc08@gmail.com`) sube a `orgPts = 50` y garantiza rango **Líder** (`m.isOrganizer || (m.score >= 55 && (ratio >= 0.78 || m.score === maxScore))`) para evitar desplazamiento por el combo Casa + Auto VIP.
+  - `js/app.js` y `scripts/send_posada_reminders.py`: `NON_EDIBLE_REGEX` / `NON_EDIBLE_RE` ampliados para incluir montaje, coordinación, logística, limpieza y participación en actividades con costo `$0 MXN`.
+  - `js/app.js`: Corregidos 9 llamados que pasaban `.name` en vez del objeto a `estimateTotalCostMXNFor13()`, ignorando `isNonEdible` y actividades canceladas; unificado el KPI `"Sin responsable"` con `setAgendaBoardView('unclaimed')`.
+  - `index.html`: Cache-busting actualizado a `?v=20261128_04`.
+- [x] **Claridad 5.0 (Rediseño Conceptual Ultra-Limpio — 2026-11-29)**
+  - **Hero en 1 sola franja:** `Posada Chelem · Casa de Reyvell · Sáb 19 Dic 2026` + contador inline compacto en `JetBrains Mono` (gana ~140px de espacio útil inmediato).
+  - **Plan dividido en 2 sub-vistas cristalinas (`Itinerario` vs `Qué llevar`):**
+    - **Itinerario:** Línea de tiempo editorial por **2 Días (`Sábado 19 Dic` / `Domingo 20 Dic`)** y **4 Momentos del Día** (`Tarde 14:00–18:30`, `Noche 19:00–22:30`, `Trasnoche 22:30+`, `Mañana 09:00–14:00`) con riel vertical continuo, columna de hora protagonista (`17:00`, `20:00`, etc.) y orden cronológico real (`parseTimeToMinutes`).
+    - **Qué llevar:** Lista plana unificada que reúne todos los insumos de actividades + juegos de mesa + Básicos de la Casa en un solo lugar, filtrable por `Faltan` (default), `Mis cosas` y `Todo` (con bloque colapsable para ya cubiertos) y enlace directo al horario/actividad de cada insumo.
+  - **Panel lateral con Modo Invitado vs Modo Edición (`Editar`):** Al abrir una actividad solo se muestran lectura, votos y botón `Yo lo llevo`; los controles administrativos (cambiar bloque horario, input de hora exacta `<input type="time">`, Elegir/Descartar/↑/↓/Eliminar, `$0/$+`, editar/mover/borrar insumos y agregar nuevos) permanecen ocultos hasta pulsar `Editar`. Cierre con tecla `Escape`.
+  - **Firma Especial de Organizador (Blanco Puro & Azul Celeste Lumínico):** Tokens `--org-sky` (`#0284C7`), `--org-azure` (`#0EA5E9`), `--org-halo` (`#38BDF8`), `--org-cloud` (`#F0F9FF`), `--org-mist` (`#E0F2FE`) aplicados a la tarjeta de Tito en `Gente & Progreso`, leyenda de rangos (`✦ Organizador`), cápsula de sesión superior, ranking de gastos y Resumen Visual (SVG + PNG HD).
+  - **Validación:** `node --check`, `py_compile`, auditoría de 26 CSS vars en `:root`, `0 backdrop-filter`, `ERR-070` intacto y `tests/test_backend_headless.py` 8/8 OK. Cache-busting `?v=20261129_05`.
 
 ---
 
