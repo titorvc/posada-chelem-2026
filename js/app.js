@@ -1717,19 +1717,28 @@ function renderMySummary() {
         </div>
       `;
 
+    const aura = (myMember && myMember.aura) || getUserAuraColor(currentUser);
+    const pct = myMember ? (myMember.balancePct || 0) : 0;
+    const intensity = Number((pct / 100).toFixed(2));
+
     return `
       <div class="subm-clean-shell">
-        <div class="subm-header">
-          <div class="subm-avatar-btn ${isOrg ? "is-organizer-avatar" : ""}" onclick="closeModal('modalUserSummary'); selectUserForCustomization(${currentUser.id})" title="Editar personaje">
-            ${renderRobotSVG(currentUser.robot, null, null, true)}
-          </div>
-          <div class="subm-identity">
-            <div class="subm-name-row">
-              <h3 class="subm-name">${currentUser.name}</h3>
-              <span class="subm-status-tag ${myMember && myMember.isBalanced ? "is-balanced" : ""}">${eqLabel}</span>
+        <div class="subm-aura-hero ${isOrg ? "is-organizer-hero" : ""}" style="--aura-color:${aura.hex}; --aura-rgb:${aura.rgb}; --aura-intensity:${intensity};">
+          <div class="subm-header">
+            ${buildAuraRingAvatarHtml(currentUser, pct, aura.hex, `onclick="closeModal('modalUserSummary'); selectUserForCustomization(${currentUser.id})" title="Editar personaje"`)}
+            <div class="subm-identity">
+              <div class="subm-name-row">
+                <h3 class="subm-name">${currentUser.name}</h3>
+                <span class="subm-pct-pill" style="color:${aura.hex};">${pct}%</span>
+              </div>
+              <div class="subm-badges-row">
+                ${myBadges.map(b => `<span class="specialty-badge is-sp-${b.key}">${b.label}</span>`).join("")}
+                <span class="subm-status-tag ${myMember && myMember.isBalanced ? "is-balanced" : ""}">${eqLabel}</span>
+              </div>
             </div>
-            ${myBadgesHtml}
           </div>
+          ${buildAuraColorPickerHtml(aura.hex)}
+          ${buildCustomTitlePickerHtml(currentUser, myMember, "summary")}
         </div>
 
         <div class="subm-facts-grid">
@@ -2174,16 +2183,19 @@ function renderSummaryPanel() {
       const isMe = currentUser && currentUser.email.toLowerCase() === em;
       const isOrg = Boolean(m.isOrganizer);
       const isBalanced = Boolean(m.isBalanced);
-      const tierColor = isOrg ? "#0284C7" : (tierColorMap[m.tierKey] || "#A1A1AA");
+      const aura = m.aura || getUserAuraColor(person);
       const barPct = m.tierKey === "declined" ? 0 : Math.min(100, m.balancePct || 0);
-      const barBg = isOrg
-        ? "linear-gradient(90deg, #38BDF8 0%, #0284C7 100%)"
-        : (isBalanced ? "linear-gradient(90deg, #34D399 0%, #059669 100%)" : tierColor);
+      const intensity = m.tierKey === "declined" ? 0 : Number((barPct / 100).toFixed(2));
+      const tierColor = barPct > 0 ? aura.hex : (tierColorMap[m.tierKey] || "#A1A1AA");
+      const barBg = `linear-gradient(90deg, rgba(${aura.rgb}, 0.55) 0%, ${aura.hex} 100%)`;
 
       const btn = document.createElement("button");
       btn.type = "button";
-      btn.className = `epic-member-card is-${m.tierKey} ${isBalanced ? "is-balanced-glow" : ""} ${isOrg ? "is-organizer" : ""} ${isMe ? "is-me" : ""}`;
-      btn.title = `${person.name} • ${m.tierLabel}. Clic para ver detalle o personalizar.`;
+      btn.className = `epic-member-card has-dynamic-aura is-${m.tierKey} ${isBalanced ? "is-balanced-glow" : ""} ${isOrg ? "is-organizer" : ""} ${isMe ? "is-me" : ""}`;
+      btn.style.setProperty("--aura-color", aura.hex);
+      btn.style.setProperty("--aura-rgb", aura.rgb);
+      btn.style.setProperty("--aura-intensity", String(intensity));
+      btn.title = `${person.name} • ${m.tierLabel} (${barPct}%). Clic para ver perfil o elegir tu color.`;
       btn.onclick = () => openMemberSummaryModal(person.email || person.id);
 
       const svgIcon = renderRobotSVG(person.robot, null, null, true);
@@ -2912,24 +2924,33 @@ function renderMemberQuickModal() {
     `
     : `<div class="subm-empty"><span>${user.name} aún no aparta insumos.</span></div>`;
 
+  const aura = (m && m.aura) || getUserAuraColor(user);
+  const pct = m ? (m.balancePct || 0) : 0;
+  const intensity = Number((pct / 100).toFixed(2));
+
   body.innerHTML = `
     <div class="subm-clean-shell">
-      <div class="subm-header is-with-nav">
-        <div class="subm-avatar-btn ${isOrg ? "is-organizer-avatar" : (m && m.isBalanced ? "is-balanced-avatar" : "")}">
-          ${renderRobotSVG(user.robot, null, null, true)}
-        </div>
-        <div class="subm-identity">
-          <div class="subm-name-row">
-            <h3 class="subm-name">${user.name}${isMe ? " (Tú)" : ""}</h3>
-            <span class="subm-status-tag ${m && m.isBalanced ? "is-balanced" : ""}">${m ? m.tierLabel : "Por confirmar"}</span>
+      <div class="subm-aura-hero ${isOrg ? "is-organizer-hero" : ""}" style="--aura-color:${aura.hex}; --aura-rgb:${aura.rgb}; --aura-intensity:${intensity};">
+        <div class="subm-header is-with-nav">
+          ${buildAuraRingAvatarHtml(user, pct, aura.hex)}
+          <div class="subm-identity">
+            <div class="subm-name-row">
+              <h3 class="subm-name">${user.name}${isMe ? " (Tú)" : ""}</h3>
+              <span class="subm-pct-pill" style="color:${aura.hex};">${pct}%</span>
+            </div>
+            <div class="subm-badges-row">
+              ${badges.map(b => `<span class="specialty-badge is-sp-${b.key}">${b.label}</span>`).join("")}
+              <span class="subm-status-tag ${m && m.isBalanced ? "is-balanced" : ""}">${m ? m.tierLabel : "Por confirmar"}</span>
+            </div>
           </div>
-          ${badgesHtml}
+          <div class="spotlight-controls">
+            <button type="button" class="spotlight-nav-btn" onclick="stepMemberSummaryModal(-1)" title="Anterior" aria-label="Anterior">&lsaquo;</button>
+            <button type="button" class="spotlight-nav-btn" onclick="stepMemberSummaryModal(1)" title="Siguiente" aria-label="Siguiente">&rsaquo;</button>
+            <button type="button" class="spotlight-close-btn" onclick="closeModal('modalMemberQuickSummary')" title="Cerrar" aria-label="Cerrar">&times;</button>
+          </div>
         </div>
-        <div class="spotlight-controls">
-          <button type="button" class="spotlight-nav-btn" onclick="stepMemberSummaryModal(-1)" title="Anterior" aria-label="Anterior">&lsaquo;</button>
-          <button type="button" class="spotlight-nav-btn" onclick="stepMemberSummaryModal(1)" title="Siguiente" aria-label="Siguiente">&rsaquo;</button>
-          <button type="button" class="spotlight-close-btn" onclick="closeModal('modalMemberQuickSummary')" title="Cerrar" aria-label="Cerrar">&times;</button>
-        </div>
+        ${isMe ? buildAuraColorPickerHtml(aura.hex) : ""}
+        ${isMe ? buildCustomTitlePickerHtml(user, m, "profile") : ""}
       </div>
 
       <div class="subm-facts-grid">
@@ -6169,6 +6190,216 @@ function deleteExpenseRecord(expId) {
   showToast("Gasto eliminado");
 }
 
+const USER_AURA_PALETTE = [
+  { hex: "#0EA5E9", rgb: "14, 165, 233",  name: "Celeste" },
+  { hex: "#10B981", rgb: "16, 185, 129",  name: "Esmeralda" },
+  { hex: "#F59E0B", rgb: "245, 158, 11",  name: "Ámbar" },
+  { hex: "#6366F1", rgb: "99, 102, 241",  name: "Índigo" },
+  { hex: "#F43F5E", rgb: "244, 63, 94",   name: "Coral" },
+  { hex: "#8B5CF6", rgb: "139, 92, 246",  name: "Violeta" },
+  { hex: "#06B6D4", rgb: "6, 182, 212",   name: "Cian" },
+  { hex: "#EA580C", rgb: "234, 88, 12",   name: "Terracota" },
+  { hex: "#16A34A", rgb: "22, 163, 74",   name: "Salvia" },
+  { hex: "#D946EF", rgb: "217, 70, 239",  name: "Orquídea" }
+];
+
+function getUserAuraColor(user) {
+  if (!user) return USER_AURA_PALETTE[0];
+  if (user.auraColor) {
+    const found = USER_AURA_PALETTE.find(c => c.hex.toLowerCase() === String(user.auraColor).toLowerCase());
+    if (found) return found;
+  }
+  if (isOrganizerEmail(user.email)) return USER_AURA_PALETTE[0];
+  const idx = (attendeesList || []).findIndex(u =>
+    (u.email && user.email && u.email.toLowerCase() === user.email.toLowerCase()) ||
+    String(u.id) === String(user.id)
+  );
+  // Evitar repetir el índice 0 (Celeste reservado por defecto al Organizador) salvo que lo elijan manualmente
+  const nonOrgIdx = idx >= 0 ? (idx % (USER_AURA_PALETTE.length - 1)) + 1 : 1;
+  return USER_AURA_PALETTE[nonOrgIdx] || USER_AURA_PALETTE[1];
+}
+
+function setUserAuraColor(hex) {
+  if (!requireAuth()) return;
+  const valid = USER_AURA_PALETTE.find(c => c.hex.toLowerCase() === String(hex).toLowerCase());
+  if (!valid) return;
+  currentUser.auraColor = valid.hex;
+  const target = (attendeesList || []).find(u => (u.email || "").toLowerCase() === currentUser.email.toLowerCase());
+  if (target) target.auraColor = valid.hex;
+  saveState();
+  renderAll();
+  if (modalMemberSummaryEmail && modalMemberSummaryEmail === currentUser.email.toLowerCase()) {
+    renderMemberQuickModal();
+  }
+  showToast(`Color de aura: ${valid.name}`);
+}
+
+function buildAuraRingAvatarHtml(user, pct, auraHex, onClickAttr = "") {
+  const safePct = Math.max(0, Math.min(100, Number(pct) || 0));
+  const r = 28;
+  const circ = 2 * Math.PI * r;
+  const offset = circ * (1 - safePct / 100);
+  return `
+    <div class="aura-ring-avatar" ${onClickAttr} style="--aura-color:${auraHex};">
+      <svg class="aura-ring-svg" viewBox="0 0 64 64" aria-hidden="true">
+        <circle cx="32" cy="32" r="${r}" fill="none" stroke="rgba(9,9,11,0.08)" stroke-width="3.5" />
+        <circle cx="32" cy="32" r="${r}" fill="none" stroke="${auraHex}" stroke-width="3.5"
+          stroke-linecap="round"
+          stroke-dasharray="${circ.toFixed(1)}"
+          stroke-dashoffset="${offset.toFixed(1)}"
+          transform="rotate(-90 32 32)" />
+      </svg>
+      <div class="aura-ring-inner">${renderRobotSVG(user.robot, null, null, true)}</div>
+    </div>
+  `;
+}
+
+function buildAuraColorPickerHtml(activeHex) {
+  return `
+    <div class="aura-color-picker-row">
+      <span class="aura-picker-label">Tu color</span>
+      <div class="aura-picker-dots" role="radiogroup" aria-label="Elegir color de aura">
+        ${USER_AURA_PALETTE.map(c => {
+          const isSel = c.hex.toLowerCase() === (activeHex || "").toLowerCase();
+          return `<button type="button" class="aura-color-dot ${isSel ? "is-selected" : ""}" style="--dot-hex:${c.hex};" onclick="setUserAuraColor('${c.hex}')" title="${c.name}" aria-label="${c.name}" aria-checked="${isSel ? "true" : "false"}"></button>`;
+        }).join("")}
+      </div>
+    </div>
+  `;
+}
+
+// Filtro robusto anti-obscenidades (español/MX + inglés, con normalización de acentos y leetspeak)
+const OBSCENE_WORDS_REGEX = /\b(put[oa]\w*|putit[oa]\w*|putaz\w*|pendej\w*|verg[au]\w*|ching\w*|culer\w*|mamon\w*|mamad[ao]\w*|cabron\w*|jot[oa]s?|maric[ao]\w*|mierd\w*|cag[ao]\w*|coger|cojer|pene[s]?|vagina[s]?|panoch\w*|teta[s]?|chichi[s]?|culo[s]?|zorra[s]?|perra[s]?|bastard\w*|nazi[s]?|hitler|f\s*u?\s*c\s*k\w*|shit\w*|bitch\w*|dick\w*|cock\w*|pussy|asshole\w*|slut\w*|whore\w*|cunt\w*|nigg\w*|fagg?\w*|porn\w*|xxx|sexo|sexual|violad\w*|teton\w*|nalgon\w*|pinche[s]?|huevon\w*|wevon\w*|ojt|alv|ctm|ptm|hdp|vrg)\b/i;
+
+function normalizeTextForProfanity(str) {
+  return String(str || "")
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[0@]/g, "o")
+    .replace(/[1!|]/g, "i")
+    .replace(/3/g, "e")
+    .replace(/4/g, "a")
+    .replace(/[5$]/g, "s")
+    .replace(/7/g, "t")
+    .replace(/[^a-z0-9\s]/g, " ")
+    .replace(/(.)\1{2,}/g, "$1$1")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function containsObsceneLanguage(text) {
+  const norm = normalizeTextForProfanity(text);
+  if (!norm) return false;
+  const dedup = norm.replace(/(.)\1+/g, "$1");
+  const collapsed = dedup.replace(/\s+/g, "");
+  return OBSCENE_WORDS_REGEX.test(norm) || OBSCENE_WORDS_REGEX.test(dedup) || OBSCENE_WORDS_REGEX.test(collapsed);
+}
+
+function getSuggestedTitlesForMember(m) {
+  const candidates = getMemberTitleCandidates(m);
+  const extras = [
+    "Capitán de Playa",
+    "Alma de la Posada",
+    "Vibe Oficial",
+    "Maestro del Asado",
+    "Rey del Hielo",
+    "Curador de Música",
+    "Estratega Nocturno",
+    "Socio Chelem"
+  ];
+  const out = [];
+  const seen = new Set();
+  candidates.forEach(c => {
+    if (!seen.has(c.label) && out.length < 5) {
+      seen.add(c.label);
+      out.push(c.label);
+    }
+  });
+  extras.forEach(lbl => {
+    if (!seen.has(lbl) && out.length < 5) {
+      seen.add(lbl);
+      out.push(lbl);
+    }
+  });
+  return out;
+}
+
+function setUserCustomTitle(rawTitle) {
+  if (!requireAuth()) return;
+  const cleaned = String(rawTitle || "").replace(/[<>]/g, "").replace(/\s+/g, " ").trim().slice(0, 24);
+  if (!cleaned) {
+    currentUser.customTitle = "";
+    const target = (attendeesList || []).find(u => (u.email || "").toLowerCase() === currentUser.email.toLowerCase());
+    if (target) target.customTitle = "";
+    saveState();
+    renderAll();
+    if (modalMemberSummaryEmail && modalMemberSummaryEmail === currentUser.email.toLowerCase()) renderMemberQuickModal();
+    showToast("Título restaurado a automático");
+    return;
+  }
+
+  if (containsObsceneLanguage(cleaned)) {
+    showToast("Ese título contiene palabras no permitidas. Elige otro.");
+    return;
+  }
+
+  const lowerNorm = normalizeTextForProfanity(cleaned);
+  if (lowerNorm === "organizador" && !isOrganizerEmail(currentUser.email)) {
+    showToast("El título Organizador está reservado.");
+    return;
+  }
+  if (lowerNorm === "anfitrion" && (currentUser.email || "").toLowerCase() !== "reyvelljk87@gmail.com") {
+    showToast("El título Anfitrión está reservado para la casa.");
+    return;
+  }
+
+  currentUser.customTitle = cleaned;
+  const target = (attendeesList || []).find(u => (u.email || "").toLowerCase() === currentUser.email.toLowerCase());
+  if (target) target.customTitle = cleaned;
+  saveState();
+  renderAll();
+  if (modalMemberSummaryEmail && modalMemberSummaryEmail === currentUser.email.toLowerCase()) renderMemberQuickModal();
+  showToast(`Título actualizado: ${cleaned}`);
+}
+
+function handleCustomTitleSubmit(event, inputId) {
+  if (event) event.preventDefault();
+  const inp = document.getElementById(inputId);
+  if (!inp) return;
+  setUserCustomTitle(inp.value);
+}
+
+function buildCustomTitlePickerHtml(user, m, prefix = "my") {
+  const activeTitle = (m && m.uniqueTitle && m.uniqueTitle.label) || (user && user.customTitle) || "Automático";
+  const hasCustom = Boolean(user && user.customTitle && user.customTitle.trim());
+  const suggestions = m ? getSuggestedTitlesForMember(m) : [];
+  const inputId = `customTitleInput_${prefix}`;
+
+  return `
+    <details class="title-picker-details">
+      <summary class="title-picker-summary">
+        <span class="aura-picker-label">Tu título</span>
+        <span class="title-picker-current">${activeTitle} &middot; <em>Cambiar</em></span>
+      </summary>
+      <div class="title-picker-body">
+        <div class="title-suggestions-row">
+          ${suggestions.map(s => `<button type="button" class="title-sugg-chip ${s === activeTitle ? "is-active" : ""}" onclick="setUserCustomTitle('${s.replace(/'/g, "\\'")}')">${s}</button>`).join("")}
+        </div>
+        <form class="title-custom-form" onsubmit="handleCustomTitleSubmit(event, '${inputId}')">
+          <input type="text" id="${inputId}" class="title-custom-input" maxlength="24" value="${hasCustom ? user.customTitle.replace(/"/g, '&quot;') : ""}" placeholder="O escribe tu propio título..." />
+          <button type="submit" class="title-custom-save">Guardar</button>
+          ${hasCustom ? `<button type="button" class="title-custom-reset" onclick="setUserCustomTitle('')" title="Volver al título automático">Auto</button>` : ""}
+        </form>
+      </div>
+    </details>
+  `;
+}
+
+window.setUserAuraColor = setUserAuraColor;
+window.setUserCustomTitle = setUserCustomTitle;
+window.handleCustomTitleSubmit = handleCustomTitleSubmit;
+
 const UNIQUE_TITLE_POOLS = {
   organizer: ["Organizador"],
   host:      ["Anfitrión"],
@@ -6243,6 +6474,16 @@ function assignUniqueMemberTitles(membersList) {
 
   priorityOrder.forEach((m, idx) => {
     const candidates = getMemberTitleCandidates(m);
+    const customRaw = (m.user && m.user.customTitle || "").trim();
+    if (customRaw && !containsObsceneLanguage(customRaw) && !used.has(customRaw)) {
+      const styleKey = m.isOrganizer ? "organizer" : (m.isHost ? "host" : ((candidates[0] && candidates[0].key) || "voice"));
+      const customObj = { key: styleKey, label: customRaw };
+      used.add(customRaw);
+      m.uniqueTitle = customObj;
+      m.specialtyBadges = [customObj];
+      return;
+    }
+
     let chosen = candidates.find(c => !used.has(c.label));
     if (!chosen) {
       chosen = { key: "voice", label: `Miembro #${idx + 1}` };
@@ -6327,14 +6568,18 @@ function computePosadaFinanceAndTiers() {
 
     if (isCancelled) return;
 
+    const isConfirmedPlan = c.decisionStatus === "confirmed";
+
     (c.items || []).forEach(it => {
-      totalSlots += 1;
       const claimers = getItemClaimers(it);
       const nonEdible = isNonEdibleItem(it);
       const est = nonEdible ? 0 : estimateTotalCostMXNFor13(it);
-      totalEstimatedConsumables += est;
-      if (claimers.length > 0) {
-        filledSlots += 1;
+      if (isConfirmedPlan) {
+        totalSlots += 1;
+        totalEstimatedConsumables += est;
+        if (claimers.length > 0) filledSlots += 1;
+      }
+      if (claimers.length > 0 && isConfirmedPlan) {
         const share = est > 0 ? Math.round(est / claimers.length) : 0;
         claimers.forEach(cl => {
           const em = (cl.email || "").toLowerCase();
@@ -6349,14 +6594,14 @@ function computePosadaFinanceAndTiers() {
       }
     });
 
-    // Juegos de mesa incluidos en la meta total de lo que debemos llevar
+    // Juegos de mesa (cuentan en progreso real solo si la actividad está elegida)
     (Array.isArray(c.boardGames) ? c.boardGames : []).forEach(bg => {
-      totalSlots += 1;
+      if (isConfirmedPlan) totalSlots += 1;
       (Array.isArray(bg.votes) ? bg.votes : []).forEach(vEm => {
         const k = (vEm || "").toLowerCase();
         if (memberMetrics[k]) memberMetrics[k].votesCastCount += 1;
       });
-      if (bg.ownerEmail) {
+      if (bg.ownerEmail && isConfirmedPlan) {
         filledSlots += 1;
         const em = bg.ownerEmail.toLowerCase();
         if (memberMetrics[em]) {
@@ -6418,6 +6663,8 @@ function computePosadaFinanceAndTiers() {
     const balancePct = m.user.attendance === "declined"
       ? 0
       : Math.min(100, Math.round((effectiveUnits / fairItemsTarget) * 100));
+    const aura = getUserAuraColor(m.user);
+    const auraIntensity = Number((balancePct / 100).toFixed(2));
 
     return {
       ...m,
@@ -6426,6 +6673,8 @@ function computePosadaFinanceAndTiers() {
       specialtyBadges: [],
       effectiveUnits,
       balancePct,
+      aura,
+      auraIntensity,
       score: balancePct // compatibilidad con vistas existentes
     };
   });
@@ -8233,7 +8482,7 @@ function closePlanDetailDrawer() {
   }
 }
 
-// --- SUB-VISTA UNIFICADA: QUÉ LLEVAR (ACTIVIDADES + JUEGOS + BÁSICOS DE CASA) ---
+// --- SUB-VISTA GUIADA: QUÉ LLEVAR (PASO 1: DECIDIR QUÉ SÍ VA -> PASO 2: LISTA REAL CONFIRMADA) ---
 function renderUnifiedBringList() {
   const listEl = document.getElementById("unifiedBringList");
   const badgeEl = document.getElementById("bringMissingBadge");
@@ -8241,7 +8490,24 @@ function renderUnifiedBringList() {
   const fillEl = document.getElementById("bringProgressFill");
   const filterBar = document.getElementById("bringFilterBar");
 
-  const entries = [];
+  const activePlans = (collaborations || []).filter(c => c.decisionStatus !== "cancelled");
+  const confirmedPlans = activePlans.filter(c => c.decisionStatus === "confirmed");
+  const proposedPlans = activePlans
+    .filter(c => c.decisionStatus !== "confirmed")
+    .sort((a, b) => (b.votes || []).length - (a.votes || []).length);
+
+  // Verificar si los 3 momentos esenciales de comida ya tienen opción confirmada
+  const isFoodPlan = (c) => (c.category || "").toLowerCase().includes("comida") || (c.category || "").toLowerCase().includes("bebida");
+  const mealSlots = [
+    { key: "stage1", label: "Almuerzo Sáb", decided: confirmedPlans.some(c => (c.stage || "stage2") === "stage1" && isFoodPlan(c)) },
+    { key: "stage2", label: "Cena Sáb",     decided: confirmedPlans.some(c => (c.stage || "stage2") === "stage2" && isFoodPlan(c)) },
+    { key: "stage3", label: "Desayuno Dom", decided: confirmedPlans.some(c => (c.stage || "stage2") === "stage3" && isFoodPlan(c)) }
+  ];
+  const pendingMealsCount = mealSlots.filter(ms => !ms.decided).length;
+
+  const confirmedEntries = [];
+  const basicEntries = [];
+  const proposedEntries = [];
   let totalSlots = 0;
   let filledSlots = 0;
   const myEmail = (currentUser && currentUser.email || "").toLowerCase();
@@ -8254,12 +8520,12 @@ function renderUnifiedBringList() {
     )
   );
 
-  // 1. Insumos de actividades activas
-  (collaborations || []).forEach(c => {
-    if (c.decisionStatus === "cancelled") return;
+  // 1. Insumos de actividades (separando ELEGIDAS de PROPUESTAS)
+  activePlans.forEach(c => {
+    const isConf = c.decisionStatus === "confirmed";
     const block = SCHEDULE_BLOCKS.find(b => b.key === (c.stage || "stage2")) || SCHEDULE_BLOCKS[1];
     const timeTag = `${block.dayShort} ${c.approxTime || block.defaultTime}`;
-    const isFood = (c.category || "").toLowerCase().includes("comida") || (c.category || "").toLowerCase().includes("bebida");
+    const isFood = isFoodPlan(c);
 
     (c.items || []).forEach(it => {
       const claimers = getItemClaimers(it);
@@ -8267,10 +8533,12 @@ function renderUnifiedBringList() {
       const isMine = claimers.some(matchesMe);
       const nonEdible = isNonEdibleItem(it);
       const qtyHint = isFood && !nonEdible ? estimateConsumableFor13(it.name) : "";
-      totalSlots += 1;
-      if (isCovered) filledSlots += 1;
+      if (isConf) {
+        totalSlots += 1;
+        if (isCovered) filledSlots += 1;
+      }
 
-      entries.push({
+      const entry = {
         kind: "collab_item",
         name: it.name,
         sourceTitle: c.title,
@@ -8285,18 +8553,21 @@ function renderUnifiedBringList() {
         nonEdible,
         qtyHint,
         accent: block.accent
-      });
+      };
+      if (isConf) confirmedEntries.push(entry);
+      else proposedEntries.push(entry);
     });
 
-    // Juegos de mesa (sin costo $0)
     (c.boardGames || []).forEach(bg => {
       const isCovered = Boolean(bg.ownerName);
       const isMine = Boolean(currentUser && (bg.ownerEmail || "").toLowerCase() === myEmail);
       const claimers = isCovered ? [{ name: bg.ownerName, email: bg.ownerEmail || "" }] : [];
-      totalSlots += 1;
-      if (isCovered) filledSlots += 1;
+      if (isConf) {
+        totalSlots += 1;
+        if (isCovered) filledSlots += 1;
+      }
 
-      entries.push({
+      const entry = {
         kind: "board_game",
         name: bg.name,
         sourceTitle: c.title,
@@ -8311,11 +8582,13 @@ function renderUnifiedBringList() {
         nonEdible: true,
         qtyHint: "",
         accent: block.accent
-      });
+      };
+      if (isConf) confirmedEntries.push(entry);
+      else proposedEntries.push(entry);
     });
   });
 
-  // 2. Básicos de la Casa
+  // 2. Básicos de la Casa (siempre necesarios)
   const addList = Array.isArray(additionalsList) ? additionalsList : [];
   const allBasicsMet = addList.length > 0 && addList.every(a => getItemClaimers(a).length >= Math.max(1, Number(a.targetQty) || 1));
 
@@ -8329,11 +8602,11 @@ function renderUnifiedBringList() {
     totalSlots += targetQty;
     filledSlots += Math.min(claimers.length, targetQty);
 
-    entries.push({
+    basicEntries.push({
       kind: "additional",
       name: add.name,
       sourceTitle: "Básico de casa",
-      timeTag: "Todo el fin",
+      timeTag: "Esencial",
       itemId: add.id,
       claimers,
       targetQty,
@@ -8343,13 +8616,15 @@ function renderUnifiedBringList() {
       canJoinExtra: allBasicsMet && isCovered && !isMine,
       nonEdible,
       qtyHint: add.qtyHint || "",
-      accent: "#008F7A"
+      accent: "#09090B"
     });
   });
 
-  const missingEntries = entries.filter(e => !e.isCovered);
-  const myEntries = entries.filter(e => e.isMine);
-  const coveredEntries = entries.filter(e => e.isCovered);
+  // Lista real (SOLO actividades elegidas + básicos de casa)
+  const realEntries = [...confirmedEntries, ...basicEntries];
+  const missingReal = realEntries.filter(e => !e.isCovered);
+  const myReal = realEntries.filter(e => e.isMine);
+  const coveredReal = realEntries.filter(e => e.isCovered);
   const missingSlotsTotal = Math.max(0, totalSlots - filledSlots);
   const pct = totalSlots > 0 ? Math.min(100, Math.round((filledSlots / totalSlots) * 100)) : 0;
 
@@ -8357,37 +8632,32 @@ function renderUnifiedBringList() {
     badgeEl.textContent = String(missingSlotsTotal);
     badgeEl.classList.toggle("is-done", missingSlotsTotal === 0);
   }
-  if (statsEl) statsEl.textContent = `${filledSlots} / ${totalSlots} listos (${pct}%)`;
+  if (statsEl) statsEl.textContent = `${filledSlots} / ${totalSlots} reales listos (${pct}%)`;
   if (fillEl) fillEl.style.width = `${pct}%`;
 
   if (filterBar) {
     filterBar.querySelectorAll("[data-bring-filter]").forEach(btn => {
       const f = btn.getAttribute("data-bring-filter");
       btn.classList.toggle("active", f === bringFilter);
-      if (f === "missing") btn.textContent = `Faltan (${missingEntries.length})`;
-      if (f === "mine") btn.textContent = `Mis cosas (${myEntries.length})`;
-      if (f === "all") btn.textContent = `Todo (${entries.length})`;
+      if (f === "missing") btn.textContent = `Faltan (${missingReal.length})`;
+      if (f === "mine") btn.textContent = `Mis cosas (${myReal.length})`;
+      if (f === "all") btn.textContent = `Todo (${realEntries.length})`;
     });
   }
 
   if (!listEl) return;
 
-  const renderBringRow = (e) => {
+  const renderBringRow = (e, hideSource = false) => {
     const safeId = String(e.itemId).replace(/'/g, "\\'");
     let onClickAction = "";
-    if (e.kind === "additional") {
-      onClickAction = `toggleClaimAdditional('${safeId}')`;
-    } else if (e.kind === "board_game") {
-      onClickAction = `toggleClaimBoardGame(${e.collabId}, '${safeId}')`;
-    } else {
-      onClickAction = `toggleClaimItem(${e.collabId}, '${safeId}')`;
-    }
-
-    const sourceHtml = e.collabId
-      ? `<button type="button" class="bring-source-link" onclick="openPlanDetailDrawer(${e.collabId})"><span class="bring-time-tag" style="color:${e.accent};">${e.timeTag}</span> &middot; ${e.sourceTitle}</button>`
-      : `<span class="bring-source-static">${e.sourceTitle}</span>`;
+    if (e.kind === "additional") onClickAction = `toggleClaimAdditional('${safeId}')`;
+    else if (e.kind === "board_game") onClickAction = `toggleClaimBoardGame(${e.collabId}, '${safeId}')`;
+    else onClickAction = `toggleClaimItem(${e.collabId}, '${safeId}')`;
 
     const metaBits = [];
+    if (!hideSource && e.collabId) {
+      metaBits.push(`${e.timeTag} · ${e.sourceTitle}`);
+    }
     if (e.nonEdible) metaBits.push("Sin costo");
     else if (e.qtyHint) metaBits.push(e.qtyHint);
     if (e.targetQty > 1) {
@@ -8413,10 +8683,7 @@ function renderUnifiedBringList() {
       <div class="clarity-bring-row ${e.isCovered ? "is-covered" : "is-missing"}">
         <div class="clarity-bring-left">
           <span class="clarity-bring-name">${e.name}</span>
-          <div class="clarity-bring-sub">
-            ${sourceHtml}
-            ${metaBits.length > 0 ? `<span class="bring-meta-sep">&middot;</span><span>${metaBits.join(" · ")}</span>` : ""}
-          </div>
+          ${metaBits.length > 0 ? `<div class="clarity-bring-sub"><span>${metaBits.join(" · ")}</span></div>` : ""}
         </div>
         <div class="clarity-bring-right">
           ${claimersText}
@@ -8426,32 +8693,157 @@ function renderUnifiedBringList() {
     `;
   };
 
-  if (bringFilter === "missing") {
-    if (missingEntries.length === 0) {
-      listEl.innerHTML = `<div class="clarity-empty-state">Todo está cubierto por ahora. <button type="button" class="btn btn-secondary btn-sm" style="margin-left:8px;" onclick="setBringFilter('all')">Ver lista completa</button></div>`;
+  // PASO 1: Bloque guía de decisiones pendientes (comidas esenciales + propuestas por decidir)
+  let step1Html = "";
+  if (bringFilter !== "mine") {
+    const needsDecisions = pendingMealsCount > 0 || proposedPlans.length > 0;
+    if (needsDecisions) {
+      const mealsChipsHtml = mealSlots.map(ms => `
+        <button type="button" class="bring-meal-chip ${ms.decided ? "is-decided" : "is-pending"}" onclick="setPlanSubView('itinerary'); setAgendaBoardView('food');">
+          <span>${ms.decided ? "&#10003;" : "&#9675;"}</span>
+          <span>${ms.label}</span>
+        </button>
+      `).join("");
+
+      const quickProposalsHtml = proposedPlans.slice(0, 4).map(p => {
+        const blk = SCHEDULE_BLOCKS.find(b => b.key === (p.stage || "stage2")) || SCHEDULE_BLOCKS[1];
+        const vCount = (p.votes || []).length;
+        return `
+          <div class="bring-decide-row">
+            <button type="button" class="bring-decide-info" onclick="openPlanDetailDrawer(${p.id})">
+              <span class="bring-decide-title">${p.title}</span>
+              <span class="bring-decide-meta">${blk.dayShort} ${p.approxTime || blk.defaultTime} &middot; &#9650; ${vCount}</span>
+            </button>
+            <div class="bring-decide-actions">
+              <button type="button" class="bring-decide-btn is-yes" onclick="setCollabDecisionStatus(${p.id}, 'confirmed')" title="Confirmar que sí va">&#10003; Sí va</button>
+              <button type="button" class="bring-decide-btn is-no" onclick="setCollabDecisionStatus(${p.id}, 'cancelled')" title="Descartar">&times;</button>
+            </div>
+          </div>
+        `;
+      }).join("");
+
+      step1Html = `
+        <div class="bring-step-card">
+          <div class="bring-step-head">
+            <div class="bring-step-title-wrap">
+              <span class="bring-step-num">1</span>
+              <div>
+                <strong>Primero definamos qué sí va</strong>
+                <span>Solo pedimos insumos de lo elegido para no llenar cosas de más</span>
+              </div>
+            </div>
+            <button type="button" class="subm-inline-link" onclick="setPlanSubView('itinerary')">Ver itinerario &rarr;</button>
+          </div>
+          <div class="bring-meals-row">
+            <span class="bring-meals-label">Comidas:</span>
+            ${mealsChipsHtml}
+          </div>
+          ${proposedPlans.length > 0 ? `
+            <div class="bring-decide-list">
+              ${quickProposalsHtml}
+              ${proposedPlans.length > 4 ? `<button type="button" class="bring-more-proposals-btn" onclick="setPlanSubView('itinerary'); setAgendaBoardView('all');">Ver ${proposedPlans.length - 4} propuesta(s) más en Itinerario &rarr;</button>` : ""}
+            </div>
+          ` : ""}
+        </div>
+      `;
     } else {
-      listEl.innerHTML = missingEntries.map(renderBringRow).join("");
+      step1Html = `
+        <div class="bring-step-done-bar">
+          <span>&#10003; Plan definido &mdash; esta es la lista real de lo que sí vamos a llevar</span>
+        </div>
+      `;
     }
-  } else if (bringFilter === "mine") {
+  }
+
+  // PASO 2: Lista Real (agrupada limpiamente por Actividades Elegidas y Básicos de Casa)
+  let step2Html = "";
+  if (bringFilter === "mine") {
     if (!currentUser) {
-      listEl.innerHTML = `<div class="clarity-empty-state">Inicia sesión para ver tus insumos apartados. <button type="button" class="btn btn-secondary btn-sm" style="margin-left:8px;" onclick="openModal('modalAuth')">Iniciar sesión</button></div>`;
-    } else if (myEntries.length === 0) {
-      listEl.innerHTML = `<div class="clarity-empty-state">Aún no has apartado nada. <button type="button" class="btn btn-secondary btn-sm" style="margin-left:8px;" onclick="setBringFilter('missing')">Ver qué falta</button></div>`;
+      step2Html = `<div class="clarity-empty-state">Inicia sesión para ver tus insumos apartados. <button type="button" class="btn btn-secondary btn-sm" style="margin-left:8px;" onclick="openModal('modalAuth')">Iniciar sesión</button></div>`;
+    } else if (myReal.length === 0) {
+      step2Html = `<div class="clarity-empty-state">Aún no has apartado nada de lo confirmado. <button type="button" class="btn btn-secondary btn-sm" style="margin-left:8px;" onclick="setBringFilter('missing')">Ver qué falta</button></div>`;
     } else {
-      listEl.innerHTML = myEntries.map(renderBringRow).join("");
+      step2Html = `<div class="bring-real-card">${myReal.map(e => renderBringRow(e, false)).join("")}</div>`;
     }
   } else {
-    const openHtml = missingEntries.length > 0
-      ? `<div class="clarity-bring-group-label">Faltan por cubrir (${missingEntries.length})</div>${missingEntries.map(renderBringRow).join("")}`
+    const filterFn = (e) => bringFilter === "missing" ? !e.isCovered : true;
+    const visibleConf = confirmedEntries.filter(filterFn);
+    const visibleBasics = basicEntries.filter(filterFn);
+
+    // Agrupar insumos confirmados por actividad
+    const byActivity = [];
+    const byActivityMap = {};
+    visibleConf.forEach(e => {
+      if (!byActivityMap[e.collabId]) {
+        byActivityMap[e.collabId] = { collabId: e.collabId, title: e.sourceTitle, timeTag: e.timeTag, items: [] };
+        byActivity.push(byActivityMap[e.collabId]);
+      }
+      byActivityMap[e.collabId].items.push(e);
+    });
+
+    const confGroupsHtml = byActivity.map(grp => `
+      <div class="bring-real-card">
+        <div class="bring-card-head">
+          <button type="button" class="bring-card-title-btn" onclick="openPlanDetailDrawer(${grp.collabId})">
+            <span class="bring-card-time">${grp.timeTag}</span>
+            <strong>${grp.title}</strong>
+          </button>
+          <span class="bring-card-count">${grp.items.length}</span>
+        </div>
+        ${grp.items.map(e => renderBringRow(e, true)).join("")}
+      </div>
+    `).join("");
+
+    const basicsHtml = visibleBasics.length > 0
+      ? `
+        <div class="bring-real-card">
+          <div class="bring-card-head">
+            <div class="bring-card-title-btn" style="cursor:default;">
+              <strong>Básicos de la casa</strong>
+              <span class="bring-card-sub">Para los 13</span>
+            </div>
+            <span class="bring-card-count">${visibleBasics.length}</span>
+          </div>
+          ${visibleBasics.map(e => renderBringRow(e, true)).join("")}
+        </div>
+      `
       : "";
-    const doneHtml = coveredEntries.length > 0
-      ? `<details class="clarity-covered-details" ${missingEntries.length === 0 ? "open" : ""}>
-           <summary class="clarity-covered-summary"><span>Ya cubiertos (${coveredEntries.length})</span><span>Ver &#9662;</span></summary>
-           <div class="clarity-covered-body">${coveredEntries.map(renderBringRow).join("")}</div>
-         </details>`
+
+    const emptyRealHtml = (!confGroupsHtml && !basicsHtml)
+      ? `<div class="clarity-empty-state">${bringFilter === "missing" ? "¡Todo lo confirmado está cubierto!" : "Aún no hay insumos confirmados."} ${bringFilter === "missing" ? `<button type="button" class="btn btn-secondary btn-sm" style="margin-left:8px;" onclick="setBringFilter('all')">Ver todo</button>` : ""}</div>`
       : "";
-    listEl.innerHTML = (openHtml + doneHtml) || `<div class="clarity-empty-state">Aún no hay insumos registrados.</div>`;
+
+    const proposedSpoilerHtml = proposedEntries.length > 0
+      ? `
+        <details class="bring-proposed-details">
+          <summary class="bring-proposed-summary">
+            <span>De propuestas aún sin confirmar (${proposedEntries.length})</span>
+            <span>Ver &#9662;</span>
+          </summary>
+          <div class="bring-proposed-body">
+            <p class="bring-proposed-note">Confirma primero la actividad en el Paso 1 para que cuente en el progreso real.</p>
+            ${proposedEntries.map(e => renderBringRow(e, false)).join("")}
+          </div>
+        </details>
+      `
+      : "";
+
+    step2Html = `
+      <div class="bring-step2-wrap">
+        <div class="bring-step2-label">
+          <span class="bring-step-num is-solid">2</span>
+          <strong>Lista real para llevar</strong>
+          <span>${confirmedPlans.length} actividad${confirmedPlans.length === 1 ? "" : "es"} elegida${confirmedPlans.length === 1 ? "" : "s"} + básicos</span>
+        </div>
+        ${confGroupsHtml}
+        ${basicsHtml}
+        ${emptyRealHtml}
+        ${proposedSpoilerHtml}
+      </div>
+    `;
   }
+
+  listEl.innerHTML = `<div class="bring-guided-stack">${step1Html}${step2Html}</div>`;
 }
 
 // Cerrar panel lateral con tecla Escape
