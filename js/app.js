@@ -1180,6 +1180,15 @@ async function syncFetchFromCloud() {
         needsCloudCleanup = true;
       }
 
+      // Reinicio limpio de una sola vez (gastos, asignaciones, votos y confirmaciones -> volver a elegir sobre propuestas existentes)
+      if (cloud.resetEpoch !== CLEAN_RESET_EPOCH) {
+        applyCleanResetEpoch();
+        needsCloudCleanup = true;
+      } else {
+        appliedResetEpoch = cloud.resetEpoch;
+        try { localStorage.setItem("posada_reset_epoch_v1", appliedResetEpoch); } catch (e) {}
+      }
+
       renderAll();
       if (needsCloudCleanup) {
         syncPushToCloud(true);
@@ -1188,6 +1197,50 @@ async function syncFetchFromCloud() {
   } catch (err) {
     console.warn("Supabase fetch warning:", err);
   }
+}
+
+const CLEAN_RESET_EPOCH = "posada_clean_reset_20261129_v1";
+let appliedResetEpoch = (typeof localStorage !== "undefined" && localStorage.getItem("posada_reset_epoch_v1")) || "";
+
+function applyCleanResetEpoch() {
+  // 1. Vaciar todos los gastos registrados
+  expensesList = [];
+
+  // 2. Mantener propuestas/actividades existentes, pero devolverlas a "Por definir" y liberar selecciones/votos
+  (collaborations || []).forEach(c => {
+    if (c.decisionStatus !== "cancelled") {
+      c.decisionStatus = "proposed";
+    }
+    c.votes = [];
+    (c.items || []).forEach(it => {
+      it.claimers = [];
+      delete it.claimedBy;
+      delete it.claimedByEmail;
+    });
+    (c.boardGames || []).forEach(bg => {
+      bg.votes = [];
+      bg.ownerName = "";
+      bg.ownerEmail = "";
+    });
+    (c.reels || []).forEach(rl => {
+      rl.votes = [];
+    });
+  });
+
+  // 3. Liberar selecciones en Básicos de la Casa
+  (additionalsList || []).forEach(add => {
+    add.claimers = [];
+    delete add.claimedBy;
+    delete add.claimedByEmail;
+  });
+
+  appliedResetEpoch = CLEAN_RESET_EPOCH;
+  try {
+    localStorage.setItem("posada_expenses_v10", JSON.stringify(expensesList));
+    localStorage.setItem("posada_collabs_v10", JSON.stringify(collaborations));
+    localStorage.setItem("posada_additionals_v10", JSON.stringify(additionalsList));
+    localStorage.setItem("posada_reset_epoch_v1", appliedResetEpoch);
+  } catch (e) {}
 }
 
 async function flushCloudPushNow(isUnload = false) {
@@ -1204,6 +1257,7 @@ async function flushCloudPushNow(isUnload = false) {
         expenses: expensesList,
         pusioRobot: pusioRobot,
         pusioContest: pusioContest,
+        resetEpoch: appliedResetEpoch || CLEAN_RESET_EPOCH,
         lastUpdated: Date.now()
       }
     };
@@ -1788,39 +1842,30 @@ function renderSessionHeader() {
 
   if (currentUser) {
     const isOrg = isOrganizerEmail(currentUser.email);
+    const aura = getUserAuraColor(currentUser);
     avatarWrap.innerHTML = renderRobotSVG(currentUser.robot);
     nameEl.textContent = currentUser.name;
-    if (authPill) authPill.classList.toggle("is-organizer-session", isOrg);
+    if (authPill) {
+      authPill.classList.toggle("is-organizer-session", isOrg);
+      authPill.style.setProperty("--aura-color", aura.hex);
+      authPill.style.setProperty("--aura-text", aura.textHex || aura.hex);
+      authPill.style.setProperty("--aura-rgb", aura.rgb);
+    }
     if (statusEl) {
       if (isOrg) {
-        statusEl.innerHTML = `<span class="org-epic-title">Organizador</span><span class="org-status-sep" aria-hidden="true">&middot;</span><span class="org-summary-link">Mi resumen</span>`;
+        statusEl.innerHTML = `<span class="org-epic-title" style="color:${aura.textHex || aura.hex};">Organizador</span><span class="org-status-sep" aria-hidden="true">&middot;</span><span class="org-summary-link">Mi resumen</span>`;
       } else {
         statusEl.textContent = "Ver mi resumen";
       }
       statusEl.style.display = isOrg ? "inline-flex" : "block";
     }
 
-    // Anillo estilo "historia" con los colores del fondo del personaje (o celeste lumínico si es Organizador)
-    const bgPri = (currentUser.robot && currentUser.robot.bg && currentUser.robot.bg.pri) || { h: 198, s: 75, l: 55 };
-    const bgSec = (currentUser.robot && currentUser.robot.bg && currentUser.robot.bg.sec) || { h: 230, s: 70, l: 50 };
-    const hasSeenSummary = localStorage.getItem("posada_summary_seen_v1") === "1";
-
-    const c1 = isOrg
-      ? "#38BDF8"
-      : (hasSeenSummary
-          ? `hsl(${bgPri.h}, ${Math.max(18, Math.round((bgPri.s || 65) * 0.42))}%, ${Math.min(62, Math.max(42, bgPri.l || 55))}%)`
-          : `hsl(${bgPri.h}, ${Math.min(95, Math.max(72, bgPri.s || 80))}%, 50%)`);
-    const c2 = isOrg
-      ? "#0284C7"
-      : (hasSeenSummary
-          ? `hsl(${bgSec.h}, ${Math.max(18, Math.round((bgSec.s || 65) * 0.42))}%, ${Math.min(62, Math.max(42, bgSec.l || 50))}%)`
-          : `hsl(${bgSec.h}, ${Math.min(95, Math.max(72, bgSec.s || 80))}%, 46%)`);
-
-    avatarWrap.style.setProperty("--story-c1", c1);
-    avatarWrap.style.setProperty("--story-c2", c2);
+    // Anillo del avatar sincronizado 100% con el color de aura elegido por el usuario
+    avatarWrap.style.setProperty("--story-c1", aura.hex);
+    avatarWrap.style.setProperty("--story-c2", aura.hex);
     avatarWrap.classList.add("has-story-ring");
-    avatarWrap.classList.toggle("is-unseen-story", !hasSeenSummary || isOrg);
-    avatarWrap.classList.toggle("is-seen-story", hasSeenSummary && !isOrg);
+    avatarWrap.classList.add("is-unseen-story");
+    avatarWrap.classList.remove("is-seen-story");
   } else {
     avatarWrap.innerHTML = renderRobotSVG(createBotConfig(198, 0, 0, 0, 0, 0));
     avatarWrap.classList.remove("has-story-ring", "is-unseen-story", "is-seen-story");
@@ -2191,7 +2236,7 @@ function renderSummaryPanel() {
 
       const btn = document.createElement("button");
       btn.type = "button";
-      btn.className = `epic-member-card has-dynamic-aura is-${m.tierKey} ${isBalanced ? "is-balanced-glow" : ""} ${isOrg ? "is-organizer" : ""} ${isMe ? "is-me" : ""}`;
+      btn.className = `epic-member-card has-dynamic-aura is-${m.tierKey} ${isOrg ? "is-organizer" : ""} ${isMe ? "is-me" : ""}`;
       btn.style.setProperty("--aura-color", aura.hex);
       btn.style.setProperty("--aura-text", aura.textHex || aura.hex);
       btn.style.setProperty("--aura-rgb", aura.rgb);
@@ -2211,13 +2256,12 @@ function renderSummaryPanel() {
             ? (m.itemsCount > fairTarget ? "Parte cubierta" : "Equilibrio ✓")
             : `${m.effectiveUnits}/${fairTarget} meta`);
 
-      const tierTagHtml = isOrg
-        ? `<span class="epic-card-tier-tag is-organizer-tag"><i class="tier-dot is-organizer-dot"></i>${m.tierLabel}</span>`
-        : `<span class="epic-card-tier-tag" style="color:${tierColor};"><i class="tier-dot" style="background:${tierColor};"></i>${m.tierLabel}</span>`;
+      // El estado solo se lee en texto neutro limpio, sin alterar el color del halo ni la tarjeta
+      const tierTagHtml = `<span class="epic-card-tier-tag is-neutral-status">${m.tierLabel}</span>`;
 
       btn.innerHTML = `
         <div class="epic-card-top">
-          <div class="epic-avatar-wrap ${isOrg ? "is-organizer-avatar" : (isBalanced ? "is-balanced-avatar" : "")}">${svgIcon}</div>
+          <div class="epic-avatar-wrap">${svgIcon}</div>
           <div class="epic-card-id">
             <span class="epic-card-name">${person.name}${isMe ? " (Tú)" : ""}</span>
             ${tierTagHtml}

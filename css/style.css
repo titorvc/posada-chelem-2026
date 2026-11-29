@@ -11466,10 +11466,7 @@ body {
   font-weight: 700;
   letter-spacing: -0.01em;
   text-transform: none;
-  background: linear-gradient(90deg, #B45309 0%, #D4A017 55%, #EAB308 100%);
-  -webkit-background-clip: text;
-  background-clip: text;
-  -webkit-text-fill-color: transparent;
+  color: var(--aura-text, var(--aura-color, #D4A017));
 }
 
 .org-status-sep {
@@ -13045,9 +13042,14 @@ body {
 }
 
 .session-pill.is-organizer-session {
-  background: linear-gradient(135deg, #FFFFFF 0%, #FEFCE8 100%) !important;
-  border-color: #FACC15 !important;
-  box-shadow: 0 4px 16px -6px rgba(212, 160, 23, 0.34) !important;
+  background: linear-gradient(135deg, #FFFFFF 0%, rgba(var(--aura-rgb, 212, 160, 23), 0.1) 100%) !important;
+  border-color: rgba(var(--aura-rgb, 212, 160, 23), 0.55) !important;
+  box-shadow: 0 4px 16px -6px rgba(var(--aura-rgb, 212, 160, 23), 0.32) !important;
+}
+
+.epic-card-tier-tag.is-neutral-status {
+  color: var(--ink-secondary) !important;
+  font-weight: 500;
 }
 
 .epic-member-card.has-dynamic-aura .epic-avatar-wrap {
