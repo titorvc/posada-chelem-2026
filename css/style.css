@@ -13660,3 +13660,18 @@ body {
     width: 100%;
   }
 }
+
+.btn-vote-collab.is-downvote {
+  color: var(--ink-muted);
+}
+
+.btn-vote-collab.is-downvote:hover {
+  border-color: rgba(220, 38, 38, 0.4);
+  color: var(--berry);
+}
+
+.btn-vote-collab.is-downvote.is-downvoted {
+  background: #FEF2F2 !important;
+  border-color: rgba(220, 38, 38, 0.45) !important;
+  color: #B91C1C !important;
+}

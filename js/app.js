@@ -72,7 +72,6 @@ const DEFAULT_ATTENDEES = [
   { id: 4,  name: "Luis",      email: "mendoza.lpinzon@gmail.com",      pinHash: null, attendance: "pending", travelMode: null, puedo_dar_coche: 0, robot: createBotConfig(350, 3, 2,  0, 2, 1, 0) },
   { id: 5,  name: "Alex",      email: "alejandroaltamiranopuc@gmail.com",pinHash: null, attendance: "pending", travelMode: null, puedo_dar_coche: 0, robot: createBotConfig(265, 0, 4,  4, 4, 4, 2) },
   { id: 6,  name: "Joserik",   email: "joserikb@gmail.com",             pinHash: null, attendance: "pending", travelMode: null, puedo_dar_coche: 0, robot: createBotConfig(22,  4, 5,  5, 5, 0, 0) },
-  { id: 7,  name: "Rubén",     email: "ivan.raygosa@gmail.com",         pinHash: null, attendance: "pending", travelMode: null, puedo_dar_coche: 0, robot: createBotConfig(184, 2, 6,  1, 0, 3, 1) },
   { id: 9,  name: "Papaddzul", email: "danielitoestabonito16@gmail.com",pinHash: null, attendance: "pending", travelMode: null, puedo_dar_coche: 0, robot: createBotConfig(162, 1, 3,  2, 3, 2, 0) },
   { id: 10, name: "César",     email: "cesar.amigo@posadachelem.com",   pinHash: null, attendance: "pending", travelMode: null, puedo_dar_coche: 0, robot: createBotConfig(140, 2, 8,  6, 3, 2, 1) },
   { id: 12, name: "Noé",       email: "noe.amigo@posadachelem.com",     pinHash: null, attendance: "pending", travelMode: null, puedo_dar_coche: 0, robot: createBotConfig(45,  1, 10, 2, 5, 0, 2) },
@@ -1179,6 +1178,12 @@ async function syncFetchFromCloud() {
       if (typeof ensureCuratedActivities === "function" && ensureCuratedActivities()) {
         needsCloudCleanup = true;
       }
+      if (typeof removeExcludedAttendees === "function" && removeExcludedAttendees()) {
+        needsCloudCleanup = true;
+      }
+      if (typeof ensureUniqueAuraColors === "function" && ensureUniqueAuraColors()) {
+        needsCloudCleanup = true;
+      }
 
       // Reinicio limpio de una sola vez (gastos, asignaciones, votos y confirmaciones -> volver a elegir sobre propuestas existentes)
       if (cloud.resetEpoch !== CLEAN_RESET_EPOCH) {
@@ -1197,6 +1202,109 @@ async function syncFetchFromCloud() {
   } catch (err) {
     console.warn("Supabase fetch warning:", err);
   }
+}
+
+const EXCLUDED_EMAILS = new Set(["ivan.raygosa@gmail.com"]);
+
+function isExcludedPerson(email, name) {
+  const em = (email || "").toLowerCase().trim();
+  if (em && EXCLUDED_EMAILS.has(em)) return true;
+  const nm = (name || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim();
+  return nm === "ruben";
+}
+
+function removeExcludedAttendees() {
+  let changed = false;
+  const beforeAtt = (attendeesList || []).length;
+  attendeesList = (attendeesList || []).filter(u => !isExcludedPerson(u.email, u.name));
+  if (attendeesList.length !== beforeAtt) changed = true;
+
+  const beforeCars = (carsList || []).length;
+  carsList = (carsList || []).filter(c => !isExcludedPerson(c.driverEmail, c.driver));
+  if (carsList.length !== beforeCars) changed = true;
+  (carsList || []).forEach(c => {
+    if (Array.isArray(c.passengers)) {
+      const n = c.passengers.length;
+      c.passengers = c.passengers.filter(p => !isExcludedPerson(p.email, p.name));
+      if (c.passengers.length !== n) changed = true;
+    }
+  });
+
+  (collaborations || []).forEach(c => {
+    ["votes", "downvotes"].forEach(k => {
+      if (Array.isArray(c[k])) {
+        const n = c[k].length;
+        c[k] = c[k].filter(v => !isExcludedPerson(v, ""));
+        if (c[k].length !== n) changed = true;
+      }
+    });
+    (c.items || []).forEach(it => {
+      if (Array.isArray(it.claimers)) {
+        const n = it.claimers.length;
+        it.claimers = it.claimers.filter(cl => !isExcludedPerson(cl.email, cl.name));
+        if (it.claimers.length !== n) changed = true;
+      }
+    });
+    (c.boardGames || []).forEach(bg => {
+      if (isExcludedPerson(bg.ownerEmail, bg.ownerName)) {
+        bg.ownerEmail = "";
+        bg.ownerName = "";
+        changed = true;
+      }
+    });
+  });
+
+  (additionalsList || []).forEach(a => {
+    if (Array.isArray(a.claimers)) {
+      const n = a.claimers.length;
+      a.claimers = a.claimers.filter(cl => !isExcludedPerson(cl.email, cl.name));
+      if (a.claimers.length !== n) changed = true;
+    }
+  });
+
+  const beforeExp = (expensesList || []).length;
+  expensesList = (expensesList || []).filter(e => !isExcludedPerson(e.paidByEmail, e.paidByName));
+  if (expensesList.length !== beforeExp) changed = true;
+
+  if (changed) {
+    try {
+      localStorage.setItem("posada_attendees_v10", JSON.stringify(attendeesList));
+      localStorage.setItem("posada_cars_v10", JSON.stringify(carsList));
+      localStorage.setItem("posada_collabs_v10", JSON.stringify(collaborations));
+      localStorage.setItem("posada_additionals_v10", JSON.stringify(additionalsList));
+      localStorage.setItem("posada_expenses_v10", JSON.stringify(expensesList));
+    } catch (e) {}
+  }
+  return changed;
+}
+
+function ensureUniqueAuraColors() {
+  if (!Array.isArray(attendeesList) || attendeesList.length === 0) return false;
+  let changed = false;
+  const used = new Set();
+
+  // Primero respetar el color del Organizador (Dorado Brillante por defecto o su HEX elegido)
+  const sorted = [...attendeesList].sort((a, b) => (isOrganizerEmail(b.email) ? 1 : 0) - (isOrganizerEmail(a.email) ? 1 : 0));
+
+  sorted.forEach(u => {
+    const cur = u.auraColor ? String(u.auraColor).toUpperCase() : "";
+    const isValid = /^#[0-9A-F]{6}$/.test(cur);
+    if (isValid && !used.has(cur)) {
+      used.add(cur);
+      return;
+    }
+    const nextColor = USER_AURA_PALETTE.find(c => !used.has(c.hex.toUpperCase()));
+    if (nextColor) {
+      u.auraColor = nextColor.hex.toUpperCase();
+      used.add(u.auraColor);
+      changed = true;
+    }
+  });
+
+  if (changed) {
+    try { localStorage.setItem("posada_attendees_v10", JSON.stringify(attendeesList)); } catch (e) {}
+  }
+  return changed;
 }
 
 const CLEAN_RESET_EPOCH = "posada_clean_reset_20261129_v1";
@@ -1383,6 +1491,8 @@ function loadState() {
   stripAdditionalsFromCollabs();
   sanitizeAttendeeNames();
   ensureReyvellCar();
+  if (typeof removeExcludedAttendees === "function") removeExcludedAttendees();
+  if (typeof ensureUniqueAuraColors === "function") ensureUniqueAuraColors();
   if (typeof ensureCuratedActivities === "function") {
     ensureCuratedActivities();
   }
@@ -4820,18 +4930,23 @@ function decomposeProposalIntoTasks(text) {
   cleanTitle = cleanTitle.charAt(0).toUpperCase() + cleanTitle.slice(1);
   if (cleanTitle.endsWith(".")) cleanTitle = cleanTitle.slice(0, -1);
 
-  const isFood = lower.includes("comer") || lower.includes("cena") || lower.includes("botana") || lower.includes("postre") || lower.includes("pizza") || lower.includes("carne");
-  const isNight = lower.includes("smash") || lower.includes("noche") || lower.includes("torneo") || lower.includes("regalo") || lower.includes("cine");
-  const isAfternoon = lower.includes("llegada") || lower.includes("bienvenida") || lower.includes("alberca") || lower.includes("playa") || lower.includes("ceviche");
+  const deducedCat = typeof classifyCollabCategory === "function"
+    ? classifyCollabCategory(cleanTitle, [])
+    : (lower.includes("comer") || lower.includes("cena") || lower.includes("pizza") || lower.includes("carne") ? "Comida y Bebida" : "Dinámica y Juegos");
+  const isFood = deducedCat.toLowerCase().includes("comida");
+  const isMorning = /desayun|chilaquil|hot\s*cake|waffle|caf[eé]|domingo|ma[ñn]ana|piscina|alberca/.test(lower);
+  const isLateNight = /terror|fogata|trasnoche|madrugada|pel[ií]cula/.test(lower);
+  const isAfternoon = /llegada|bienvenida|playa|ceviche|almuerz|tarde|atardecer/.test(lower);
 
   let deducedStage = "stage2";
-  if (isAfternoon) deducedStage = "stage1";
-  else if (isNight) deducedStage = "stage3";
+  if (isMorning) deducedStage = "stage3";
+  else if (isLateNight) deducedStage = "stage2b";
+  else if (isAfternoon) deducedStage = "stage1";
 
   return {
     isActionable: true,
     title: cleanTitle,
-    category: isFood ? "Comida" : "Actividad",
+    category: deducedCat,
     stage: deducedStage,
     items: isFood
       ? [
@@ -6145,23 +6260,73 @@ function openEditCarModal(carId) {
   openModal("modalCar");
 }
 
+function getDecisionVoteThresholds() {
+  const activeCount = Math.max(1, (attendeesList || []).filter(u => u.attendance !== "declined").length);
+  const quorum = Math.max(4, Math.ceil(activeCount * 0.4));
+  return { approve: quorum, reject: quorum };
+}
+
 function toggleVoteCollab(collabId) {
   if (!requireAuth()) return;
   const collab = (collaborations || []).find(c => String(c.id) === String(collabId));
   if (!collab) return;
   if (!Array.isArray(collab.votes)) collab.votes = [];
+  if (!Array.isArray(collab.downvotes)) collab.downvotes = [];
   const emailLow = (currentUser.email || "").toLowerCase();
+
+  // Quitar voto en contra si existía (1 voto por persona)
+  const downIdx = collab.downvotes.findIndex(v => String(v).toLowerCase() === emailLow);
+  if (downIdx >= 0) collab.downvotes.splice(downIdx, 1);
+
   const idx = collab.votes.findIndex(v => String(v).toLowerCase() === emailLow);
   if (idx >= 0) {
     collab.votes.splice(idx, 1);
-    showToast(`Quitaste tu voto de "${collab.title}"`);
+    showToast(`Quitaste tu voto a favor de "${collab.title}"`);
   } else {
     collab.votes.push(currentUser.email);
-    showToast(`Votaste por "${collab.title}"`);
+    const { approve } = getDecisionVoteThresholds();
+    if (collab.decisionStatus !== "confirmed" && collab.votes.length >= approve) {
+      collab.decisionStatus = "confirmed";
+      showToast(`¡Aprobada por mayoría (${collab.votes.length} votos)! Pasó al itinerario.`);
+    } else {
+      showToast(`Voto a favor (${collab.votes.length}/${approve}) en "${collab.title}"`);
+    }
   }
   saveState();
   renderAll();
 }
+
+function toggleDownvoteCollab(collabId) {
+  if (!requireAuth()) return;
+  const collab = (collaborations || []).find(c => String(c.id) === String(collabId));
+  if (!collab) return;
+  if (!Array.isArray(collab.votes)) collab.votes = [];
+  if (!Array.isArray(collab.downvotes)) collab.downvotes = [];
+  const emailLow = (currentUser.email || "").toLowerCase();
+
+  // Quitar voto a favor si existía
+  const upIdx = collab.votes.findIndex(v => String(v).toLowerCase() === emailLow);
+  if (upIdx >= 0) collab.votes.splice(upIdx, 1);
+
+  const idx = collab.downvotes.findIndex(v => String(v).toLowerCase() === emailLow);
+  if (idx >= 0) {
+    collab.downvotes.splice(idx, 1);
+    showToast(`Quitaste tu voto en contra de "${collab.title}"`);
+  } else {
+    collab.downvotes.push(currentUser.email);
+    const { reject } = getDecisionVoteThresholds();
+    if (collab.decisionStatus !== "cancelled" && collab.downvotes.length >= reject) {
+      collab.decisionStatus = "cancelled";
+      showToast(`Descartada por mayoría (${collab.downvotes.length} votos en contra).`);
+    } else {
+      showToast(`Voto en contra (${collab.downvotes.length}/${reject}) en "${collab.title}"`);
+    }
+  }
+  saveState();
+  renderAll();
+}
+
+window.toggleDownvoteCollab = toggleDownvoteCollab;
 
 function toggleItemNonEdible(collabId, itemId) {
   if (!requireAuth()) return;
@@ -7885,6 +8050,41 @@ function addInstagramReelOption(e, collabId) {
   showToast("Reel agregado para votación");
 }
 
+const FOOD_CATEGORY_REGEX = /comida|comer|cena|cenar|almuerz|desayun|brunch|botana|snack|postre|pastel|brownie|helado|galleta|fruta|pizza|carne|asado|asada|parrilla|arrachera|rib|sirloin|bistec|costilla|taco|taquiza|pastor|cochinita|birria|tamal|panucho|salbut|marquesita|esquite|elote|hamburguesa|burger|hot\s*dog|dogos?|salchicha|chorizo|chistorra|ceviche|aguachile|camar[oó]n|pescado|marisco|pulpo|pollo|alita|boneless|nugget|pasta|lasa[ñn]a|espagueti|chilaquil|mollete|huevo|hot\s*cake|waffle|sandwich|s[aá]ndwich|torta|quesadilla|empanada|guacamole|totopo|salsa|queso|bebida|refresco|cerveza|chela|alcohol|coctel|michelada|barra|hielera|hielo|caf[eé]|chocolate|horchata|jamaica|agua/i;
+const ACTIVITY_CATEGORY_REGEX = /\bdj\b|m[uú]sica|playlist|set\s|karaoke|cine|pel[ií]cula|marat[oó]n|terror|fogata|juego|mesa|smash|mario|kart|nintendo|switch|consola|torneo|reta|beer\s*pong|pong|intercambio|regalo|elefante\s*blanco|reel|insta|instagram|reto|din[aá]mica|trivi|concurso|pi[ñn]ata|posada|piscina|alberca|playa|caminata|foto|sesi[oó]n/i;
+
+function classifyCollabCategory(title = "", items = []) {
+  const t = String(title || "").toLowerCase();
+  const itemsText = (Array.isArray(items) ? items : []).map(i => (typeof i === "string" ? i : (i.name || ""))).join(" ").toLowerCase();
+  const titleFood = FOOD_CATEGORY_REGEX.test(t);
+  const titleAct = ACTIVITY_CATEGORY_REGEX.test(t);
+
+  if (titleFood && !titleAct) return "Comida y Bebida";
+  if (titleAct && !titleFood) return "Dinámica y Juegos";
+  if (titleFood && titleAct) {
+    // Ej. "Beer pong" es actividad aunque mencione beer; "Cena con música" depende del foco principal
+    if (/beer\s*pong|torneo|juego|dj|cine|pel[ií]cula|fogata|intercambio/.test(t)) return "Dinámica y Juegos";
+    return "Comida y Bebida";
+  }
+  if (FOOD_CATEGORY_REGEX.test(itemsText) && !ACTIVITY_CATEGORY_REGEX.test(itemsText)) {
+    return "Comida y Bebida";
+  }
+  return "Dinámica y Juegos";
+}
+
+function setCollabCategory(collabId, newCategory) {
+  if (!requireAuth()) return;
+  const c = (collaborations || []).find(x => String(x.id) === String(collabId));
+  if (!c) return;
+  const normalized = (newCategory || "").toLowerCase().includes("comida") ? "Comida y Bebida" : "Dinámica y Juegos";
+  c.category = normalized;
+  saveState();
+  renderAll();
+  showToast(`${c.title} → ${normalized}`);
+}
+
+window.setCollabCategory = setCollabCategory;
+
 // --- Conmutador de 4 Pestañas Ultra-Minimalistas ---
 let activeMainTab = "tab-plan";
 
@@ -7971,10 +8171,14 @@ function renderChronologicalBoard() {
         </span>
       `).join("");
 
+      const { approve, reject } = getDecisionVoteThresholds();
       const renderPendingRow = (p) => {
         const blk = SCHEDULE_BLOCKS.find(b => b.key === (p.stage || "stage2")) || SCHEDULE_BLOCKS[1];
         const votes = Array.isArray(p.votes) ? p.votes : [];
-        const hasVoted = Boolean(currentUser && votes.some(v => (v || "").toLowerCase() === currentUser.email.toLowerCase()));
+        const downvotes = Array.isArray(p.downvotes) ? p.downvotes : [];
+        const myEm = (currentUser && currentUser.email || "").toLowerCase();
+        const hasVoted = Boolean(myEm && votes.some(v => (v || "").toLowerCase() === myEm));
+        const hasDownvoted = Boolean(myEm && downvotes.some(v => (v || "").toLowerCase() === myEm));
         return `
           <div class="itinerary-pending-row">
             <button type="button" class="itinerary-pending-main" onclick="openPlanDetailDrawer(${p.id})">
@@ -7982,9 +8186,8 @@ function renderChronologicalBoard() {
               <span class="itinerary-pending-title">${p.title}</span>
             </button>
             <div class="itinerary-pending-actions">
-              <button type="button" class="btn-vote-collab ${hasVoted ? "is-voted" : ""}" onclick="toggleVoteCollab(${p.id})" title="${hasVoted ? "Quitar voto" : "Votar"}">&#9650; ${votes.length}</button>
-              <button type="button" class="bring-decide-btn is-yes" onclick="setCollabDecisionStatus(${p.id}, 'confirmed')" title="Confirmar en el itinerario">&#10003; Sí va</button>
-              <button type="button" class="bring-decide-btn is-no" onclick="setCollabDecisionStatus(${p.id}, 'cancelled')" title="Descartar">&times;</button>
+              <button type="button" class="btn-vote-collab ${hasVoted ? "is-voted" : ""}" onclick="toggleVoteCollab(${p.id})" title="Votar a favor (${approve} aprueban)">&#9650; ${votes.length}/${approve}</button>
+              <button type="button" class="btn-vote-collab is-downvote ${hasDownvoted ? "is-downvoted" : ""}" onclick="toggleDownvoteCollab(${p.id})" title="Votar en contra (${reject} descartan)">&#9660; ${downvotes.length}/${reject}</button>
             </div>
           </div>
         `;
@@ -8011,7 +8214,7 @@ function renderChronologicalBoard() {
           <div class="itinerary-kicker-left">
             <span class="bring-step-num">1</span>
             <strong>Por definir</strong>
-            <span class="itinerary-kicker-count">${pendingPlans.length} propuesta${pendingPlans.length === 1 ? "" : "s"}</span>
+            <span class="itinerary-kicker-count">${approve} votos aprueban &middot; ${reject} descartan</span>
           </div>
           <span class="itinerary-deadline-pill ${deadline.urgent ? "is-urgent" : ""}">${deadline.label}</span>
         </div>
@@ -8460,6 +8663,13 @@ function renderPlanDetailDrawer() {
     html += `
       <div class="drawer-edit-box">
         <div class="drawer-edit-row">
+          <label class="drawer-edit-field">
+            <span>Categoría</span>
+            <select class="plan-stage-mini-select" onchange="setCollabCategory(${collab.id}, this.value)">
+              <option value="Comida y Bebida" ${isFood ? "selected" : ""}>Comida y Bebida</option>
+              <option value="Dinámica y Juegos" ${!isFood ? "selected" : ""}>Dinámica y Juegos</option>
+            </select>
+          </label>
           <label class="drawer-edit-field">
             <span>Momento</span>
             <select class="plan-stage-mini-select" onchange="setCollabSchedule(${collab.id}, this.value)">

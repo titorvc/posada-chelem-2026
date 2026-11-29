@@ -57,15 +57,6 @@ INITIAL_USERS = [
         "puedo_dar_coche": 0
     },
     {
-        "email": "ivan.raygosa@gmail.com",
-        "name": "Rubén",
-        "alias": "Rubén",
-        "avatar_url": "https://api.dicebear.com/7.x/bottts/svg?seed=ruben",
-        "modalidad": "Parejas",
-        "puedo_dar_casa": 0,
-        "puedo_dar_coche": 0
-    },
-    {
         "email": "danielitoestabonito16@gmail.com",
         "name": "Daniel",
         "alias": "Daniel",
