@@ -4381,6 +4381,7 @@ body {
   flex-direction: column;
   align-items: flex-end;
   gap: 10px;
+  pointer-events: none;
 }
 
 .pusio-fab-btn {
@@ -4398,6 +4399,8 @@ body {
   font-weight: 700;
   cursor: pointer;
   box-shadow: var(--shadow-md);
+  pointer-events: auto;
+  touch-action: manipulation;
 }
 
 .pusio-fab-btn:hover,
@@ -4793,10 +4796,11 @@ body {
   box-sizing: border-box;
   transform: translateX(100%);
   visibility: hidden;
+  pointer-events: none;
   transition: transform 0.28s var(--ease), visibility 0.28s ease;
 }
 
-.plan-detail-drawer.is-open { transform: translateX(0); visibility: visible; }
+.plan-detail-drawer.is-open { transform: translateX(0); visibility: visible; pointer-events: auto; }
 
 .plan-drawer-header {
   display: flex;
@@ -5842,6 +5846,7 @@ body {
   z-index: 3000;
   transform: translateY(100px);
   opacity: 0;
+  pointer-events: none;
   transition: transform 0.25s var(--ease), opacity 0.25s var(--ease);
   display: inline-flex;
   align-items: center;
@@ -5849,7 +5854,7 @@ body {
   box-shadow: 0 4px 18px rgba(0, 0, 0, 0.2);
 }
 
-.toast-notice.show { transform: translateY(0); opacity: 1; }
+.toast-notice.show { transform: translateY(0); opacity: 1; pointer-events: auto; }
 .toast-action-btn { display: inline-flex; align-items: center; justify-content: center; min-width: 44px; min-height: 44px; background: #FFFFFF; color: var(--ink); border: 1px solid rgba(255, 255, 255, 0.4); border-radius: var(--radius-pill); font-size: 0.78rem; font-weight: 700; padding: 6px 14px; cursor: pointer; }
 
 /* Animaciones reactivas + Toast sutil de logros */
@@ -6272,6 +6277,24 @@ body {
   padding-top: 2px;
 }
 
+/* --- Mejora global de respuesta táctil en móvil --- */
+button,
+a,
+select,
+input,
+summary,
+[role="button"],
+.car-slot,
+.timeline-activity-row,
+.itinerary-pending-main {
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: rgba(0, 143, 122, 0.14);
+}
+
+.pusio-floating-panel:not(.is-open) {
+  display: none;
+}
+
 /* ==========================================================================
    BREAKPOINTS UNIFICADOS ESTRICTOS (1024px y 640px + reduced-motion)
    ========================================================================== */
@@ -6323,14 +6346,45 @@ body {
   }
 
   .timeline-activity-row {
-    grid-template-columns: 76px minmax(0, 1fr);
-    gap: 10px;
+    gap: 8px;
     padding: 12px;
   }
 
+  .timeline-row-top {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
   .timeline-right-col {
-    grid-column: 1 / -1;
-    justify-content: space-between;
+    width: 100%;
+    justify-content: flex-end;
+    gap: 8px;
+  }
+
+  .quick-nav-inner {
+    -webkit-overflow-scrolling: touch;
+    scroll-snap-type: x proximity;
+    gap: 6px;
+  }
+
+  .quick-nav-item,
+  .btn-vote-collab,
+  .timeline-edit-pencil-btn,
+  .activity-expand-icon-btn,
+  .clarity-claim-btn,
+  .car-expand-toggle,
+  .itinerary-pending-main {
+    min-height: 42px;
+  }
+
+  select,
+  input[type="text"],
+  input[type="number"],
+  input[type="time"],
+  input[type="url"],
+  textarea {
+    font-size: 16px;
+    min-height: 44px;
   }
 
   .itinerary-pending-row,
