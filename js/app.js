@@ -1427,6 +1427,7 @@ async function syncFetchFromCloud() {
 
       if (cloud.pusioContest) {
         pusioContest = cloud.pusioContest;
+        if (typeof sanitizePusioContestVotes === "function") sanitizePusioContestVotes(true);
         localStorage.setItem("posada_pusio_contest_v10", JSON.stringify(pusioContest));
       }
 
@@ -6702,31 +6703,92 @@ function submitCurrentPusioToContest() {
   renderContestSubmissions();
 }
 
+const PUSIO_VOTES_RESET_EPOCH = "posada_pusio_votes_reset_v20261203";
+
+function sanitizePusioContestVotes(persistIfChanged = false) {
+  if (!pusioContest || typeof pusioContest !== "object") return false;
+  if (!Array.isArray(pusioContest.submissions)) pusioContest.submissions = [];
+  if (!pusioContest.votes || typeof pusioContest.votes !== "object") pusioContest.votes = {};
+
+  let changed = false;
+
+  // Reinicio único global: eliminar todos los votos previos a robotcitos
+  if (pusioContest.votesResetEpoch !== PUSIO_VOTES_RESET_EPOCH) {
+    pusioContest.votes = {};
+    pusioContest.submissions.forEach(s => { s.votesCount = 0; });
+    pusioContest.votesResetEpoch = PUSIO_VOTES_RESET_EPOCH;
+    changed = true;
+  }
+
+  // Purgar cualquier auto-voto y recalcular conteos reales
+  const subById = new Map();
+  pusioContest.submissions.forEach(s => {
+    subById.set(String(s.id), s);
+  });
+
+  const cleanVotes = {};
+  const counts = new Map();
+  Object.keys(pusioContest.votes).forEach(rawVoter => {
+    const voter = String(rawVoter || "").trim().toLowerCase();
+    const targetId = pusioContest.votes[rawVoter];
+    const sub = subById.get(String(targetId));
+    if (!voter || !sub) {
+      changed = true;
+      return;
+    }
+    const author = String(sub.authorEmail || "").trim().toLowerCase();
+    if (author && voter === author) {
+      changed = true;
+      return;
+    }
+    cleanVotes[voter] = sub.id;
+    counts.set(String(sub.id), (counts.get(String(sub.id)) || 0) + 1);
+  });
+
+  if (Object.keys(cleanVotes).length !== Object.keys(pusioContest.votes).length) {
+    changed = true;
+  }
+  pusioContest.votes = cleanVotes;
+
+  pusioContest.submissions.forEach(s => {
+    const nextCount = counts.get(String(s.id)) || 0;
+    if ((Number(s.votesCount) || 0) !== nextCount) {
+      s.votesCount = nextCount;
+      changed = true;
+    }
+  });
+
+  if (changed && persistIfChanged) {
+    try {
+      localStorage.setItem("posada_pusio_contest_v10", JSON.stringify(pusioContest));
+    } catch (_) {}
+  }
+  return changed;
+}
+
 function votePusioDesign(submissionId) {
   if (!requireAuth()) return;
+  sanitizePusioContestVotes(false);
 
-  const userEmail = currentUser.email.toLowerCase();
+  const userEmail = String(currentUser.email || "").trim().toLowerCase();
+  const targetSub = pusioContest.submissions.find(s => String(s.id) === String(submissionId));
+  if (!targetSub) return;
+
+  if ((targetSub.authorEmail || "").trim().toLowerCase() === userEmail) {
+    showToast("No puedes votar por tu propio robot.");
+    return;
+  }
+
   const previousVoteSubId = pusioContest.votes[userEmail];
 
-  if (previousVoteSubId === submissionId) {
+  if (String(previousVoteSubId) === String(targetSub.id)) {
     showToast("Ya votaste por esta propuesta.");
     return;
   }
 
-  // Quitar voto de la propuesta anterior si existía
-  if (previousVoteSubId) {
-    const prevSub = pusioContest.submissions.find(s => s.id === previousVoteSubId);
-    if (prevSub && prevSub.votesCount > 0) {
-      prevSub.votesCount--;
-    }
-  }
-
-  // Sumar voto a la nueva propuesta
-  const targetSub = pusioContest.submissions.find(s => s.id === submissionId);
-  if (targetSub) {
-    targetSub.votesCount = (targetSub.votesCount || 0) + 1;
-    pusioContest.votes[userEmail] = submissionId;
-  }
+  // Registrar voto único y recalcular conteos
+  pusioContest.votes[userEmail] = targetSub.id;
+  sanitizePusioContestVotes(false);
 
   // La propuesta con más votos actualiza el Pus.io oficial activo de la posada
   checkContestLeader();
@@ -6778,6 +6840,9 @@ function deleteContestSubmission(subId) {
 }
 
 function renderContestSubmissions() {
+  if (sanitizePusioContestVotes(true)) {
+    saveState();
+  }
   const podiumEl = document.getElementById("contestPodium");
   const grid = document.getElementById("contestSubmissionsGrid");
   const countBadge = document.getElementById("contestSubmissionsCount");
@@ -6849,9 +6914,9 @@ function renderContestSubmissions() {
         <span class="contest-card-author">Por ${escapeHtmlSafe(sub.authorName)}${isMySubmission ? ' (Tú)' : ''}</span>
         <span class="contest-votes-count">${sub.votesCount || 0} voto${(sub.votesCount || 0) === 1 ? '' : 's'}</span>
       </div>
-      <button type="button" class="btn btn-sm ${isVotedByMe ? 'btn-pusio' : 'btn-secondary'}" onclick="votePusioDesign(${sub.id})">
-        ${isVotedByMe ? 'Votado' : 'Votar'}
-      </button>
+      ${isMySubmission
+        ? `<span class="contest-votes-count" style="font-weight:700;">Tu propuesta</span>`
+        : `<button type="button" class="btn btn-sm ${isVotedByMe ? 'btn-pusio' : 'btn-secondary'}" onclick="votePusioDesign(${sub.id})">${isVotedByMe ? 'Votado' : 'Votar'}</button>`}
     `;
 
     grid.appendChild(card);
