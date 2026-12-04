@@ -10793,9 +10793,10 @@ function toggleActivityCardExpand(collabId) {
 window.toggleActivityCardExpand = toggleActivityCardExpand;
 
 function renderInlineActivityRequirementsHtml(collab) {
-  const items = Array.isArray(collab.items) ? collab.items : [];
-  const myEmail = (currentUser && currentUser.email || "").toLowerCase();
-  const expCalc = getExpensesCalculatorModule();
+  try {
+    const items = Array.isArray(collab.items) ? collab.items : [];
+    const myEmail = (currentUser && currentUser.email || "").toLowerCase();
+    const expCalc = (typeof window !== "undefined" && window.PosadaModules && window.PosadaModules.ExpensesCalculator) || null;
 
   let bodyHtml = "";
 
@@ -10873,10 +10874,14 @@ function renderInlineActivityRequirementsHtml(collab) {
     <div class="activity-inline-req-wrap" onclick="event.stopPropagation()">
       ${bodyHtml}
       <div class="activity-inline-req-foot">
-        <button type="button" class="subm-inline-link" onclick="event.stopPropagation(); openPlanDetailDrawer(${collab.id})">Abrir panel completo &rarr;</button>
+        <button type="button" class="subm-inline-link" onclick="event.stopPropagation(); openPlanDetailDrawer('${String(collab.id).replace(/\\/g, "\\\\").replace(/'/g, "\\'")}')">Abrir panel completo &rarr;</button>
       </div>
     </div>
   `;
+  } catch (err) {
+    console.error("[Posada] Error renderizando requisitos inline:", err);
+    return `<div class="activity-inline-req-wrap"><div class="activity-inline-empty">No se pudieron cargar los requisitos. <button type="button" class="subm-inline-link" onclick="event.stopPropagation(); openPlanDetailDrawer('${String(collab.id).replace(/\\/g, "\\\\").replace(/'/g, "\\'")}')">Abrir panel completo &rarr;</button></div></div>`;
+  }
 }
 
 function createTimelineActivityRow(collab, block) {
