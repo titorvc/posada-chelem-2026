@@ -1090,8 +1090,11 @@ function sanitizeActivityVotes(collab) {
   const resolveVoter = (raw) => {
     const val = String(raw || "").trim().toLowerCase();
     if (!val) return null;
+    if (typeof isExcludedPerson === "function" && isExcludedPerson(val, val)) return null;
     if (byEmail.has(val)) return byEmail.get(val);
     if (byName.has(val)) return byName.get(val);
+    // Conservar cualquier correo válido (ej. nuevo usuario autenticado con Google)
+    if (val.includes("@")) return val;
     return null;
   };
 
@@ -6917,13 +6920,14 @@ function toggleVoteCollab(collabId) {
   if (!collab) return;
   if (!Array.isArray(collab.votes)) collab.votes = [];
   if (!Array.isArray(collab.downvotes)) collab.downvotes = [];
-  const emailLow = (currentUser.email || "").toLowerCase();
+  const emailLow = String(currentUser.email || "").trim().toLowerCase();
+  if (!emailLow) return;
 
-  // Quitar voto en contra si existía (1 voto por persona)
-  const downIdx = collab.downvotes.findIndex(v => String(v).toLowerCase() === emailLow);
+  // Quitar voto en contra si existía (1 voto por actividad por persona, cambiable libremente)
+  const downIdx = collab.downvotes.findIndex(v => String(v).trim().toLowerCase() === emailLow);
   if (downIdx >= 0) collab.downvotes.splice(downIdx, 1);
 
-  const idx = collab.votes.findIndex(v => String(v).toLowerCase() === emailLow);
+  const idx = collab.votes.findIndex(v => String(v).trim().toLowerCase() === emailLow);
   const isPositiveVote = idx < 0;
   if (idx >= 0) {
     collab.votes.splice(idx, 1);
@@ -6937,13 +6941,14 @@ function toggleVoteCollab(collabId) {
     } else {
       showToast(`Voto a favor (${collab.votes.length}/${approve}) en "${collab.title}"`);
     }
+    // Desplegar inline los insumos requeridos sin bloquear el resto de tarjetas para seguir votando
+    expandedPlanIds.add(String(collab.id));
   }
   sanitizeActivityVotes(collab);
   saveState();
   renderAll();
   if (isPositiveVote) {
-    openActivityDetailDrawer(collab.id, { focusItems: true });
-    triggerReactiveButton(`[data-vote-collab-id="${collab.id}"]`, "pop");
+    triggerReactiveButton(`[data-vote-collab-id="${String(collab.id)}"]`, "pop");
   }
 }
 
@@ -6953,18 +6958,19 @@ function toggleDownvoteCollab(collabId) {
   if (!collab) return;
   if (!Array.isArray(collab.votes)) collab.votes = [];
   if (!Array.isArray(collab.downvotes)) collab.downvotes = [];
-  const emailLow = (currentUser.email || "").toLowerCase();
+  const emailLow = String(currentUser.email || "").trim().toLowerCase();
+  if (!emailLow) return;
 
   // Quitar voto a favor si existía
-  const upIdx = collab.votes.findIndex(v => String(v).toLowerCase() === emailLow);
+  const upIdx = collab.votes.findIndex(v => String(v).trim().toLowerCase() === emailLow);
   if (upIdx >= 0) collab.votes.splice(upIdx, 1);
 
-  const idx = collab.downvotes.findIndex(v => String(v).toLowerCase() === emailLow);
+  const idx = collab.downvotes.findIndex(v => String(v).trim().toLowerCase() === emailLow);
   if (idx >= 0) {
     collab.downvotes.splice(idx, 1);
     showToast(`Quitaste tu voto en contra de "${collab.title}"`);
   } else {
-    collab.downvotes.push(currentUser.email);
+    collab.downvotes.push(emailLow);
     const { reject } = getDecisionVoteThresholds();
     if (collab.decisionStatus !== "cancelled" && collab.downvotes.length >= reject) {
       collab.decisionStatus = "cancelled";
@@ -6973,6 +6979,7 @@ function toggleDownvoteCollab(collabId) {
       showToast(`Voto en contra (${collab.downvotes.length}/${reject}) en "${collab.title}"`);
     }
   }
+  sanitizeActivityVotes(collab);
   saveState();
   renderAll();
 }
@@ -10351,17 +10358,29 @@ function renderChronologicalBoard() {
         const myEm = (currentUser && currentUser.email || "").toLowerCase();
         const hasVoted = Boolean(myEm && votes.some(v => (v || "").toLowerCase() === myEm));
         const hasDownvoted = Boolean(myEm && downvotes.some(v => (v || "").toLowerCase() === myEm));
+        const isExpanded = expandedPlanIds.has(String(p.id)) || expandedPlanIds.has(p.id);
+        const safePid = String(p.id).replace(/\\/g, "\\\\").replace(/'/g, "\\'");
+        const itemsCount = (p.items || []).length;
+        const reqBadge = p.specialType === "instagram_hub"
+          ? `${(p.reels || []).length} dinámicas`
+          : p.specialType === "boardgames_hub"
+            ? `${(p.boardGames || []).length} juegos`
+            : `${itemsCount} req.`;
         return `
-          <div class="itinerary-pending-row">
-            <button type="button" class="itinerary-pending-main" onclick="openActivityDetailDrawer(${p.id})">
-              <span class="itinerary-pending-time">${escapeHtmlSafe(p.approxTime || blk.defaultTime)}</span>
-              <span class="itinerary-pending-title">${escapeHtmlSafe(p.title)}</span>
-            </button>
-            <div class="itinerary-pending-actions">
-              <button type="button" class="btn-vote-collab ${hasVoted ? "is-voted" : ""}" data-vote-collab-id="${p.id}" onclick="toggleVoteCollab(${p.id})" title="Votar a favor (${approve} aprueban)">&#9650; ${votes.length}/${approve}</button>
-              <button type="button" class="btn-vote-collab is-downvote ${hasDownvoted ? "is-downvoted" : ""}" onclick="toggleDownvoteCollab(${p.id})" title="Votar en contra (${reject} descartan)">&#9660; ${downvotes.length}/${reject}</button>
-              <button type="button" class="timeline-edit-pencil-btn" onclick="event.stopPropagation(); openPlanDetailDrawer(${p.id}, true)" title="Editar propuesta">&#9998;</button>
+          <div class="itinerary-pending-card-wrap ${isExpanded ? "is-expanded" : ""}">
+            <div class="itinerary-pending-row">
+              <button type="button" class="itinerary-pending-main" onclick="toggleActivityCardExpand('${safePid}')" aria-expanded="${isExpanded}">
+                <span class="itinerary-pending-time">${escapeHtmlSafe(p.approxTime || blk.defaultTime)}</span>
+                <span class="itinerary-pending-title">${escapeHtmlSafe(p.title)}</span>
+                <span class="activity-expand-pill">${reqBadge} <span class="activity-expand-caret" aria-hidden="true">${isExpanded ? "&#9652;" : "&#9662;"}</span></span>
+              </button>
+              <div class="itinerary-pending-actions">
+                <button type="button" class="btn-vote-collab ${hasVoted ? "is-voted" : ""}" data-vote-collab-id="${escapeHtmlSafe(String(p.id))}" onclick="event.stopPropagation(); toggleVoteCollab('${safePid}')" title="Votar a favor (${approve} aprueban)">&#9650; ${votes.length}/${approve}</button>
+                <button type="button" class="btn-vote-collab is-downvote ${hasDownvoted ? "is-downvoted" : ""}" onclick="event.stopPropagation(); toggleDownvoteCollab('${safePid}')" title="Votar en contra (${reject} descartan)">&#9660; ${downvotes.length}/${reject}</button>
+                <button type="button" class="timeline-edit-pencil-btn" onclick="event.stopPropagation(); openPlanDetailDrawer('${safePid}', true)" title="Editar propuesta">&#9998;</button>
+              </div>
             </div>
+            ${isExpanded ? renderInlineActivityRequirementsHtml(p) : ""}
           </div>
         `;
       };
@@ -10696,9 +10715,110 @@ function setBringFilter(mode = "missing") {
   renderBringTab();
 }
 
+function toggleActivityCardExpand(collabId) {
+  const key = String(collabId);
+  if (expandedPlanIds.has(key) || expandedPlanIds.has(Number(collabId))) {
+    expandedPlanIds.delete(key);
+    expandedPlanIds.delete(Number(collabId));
+  } else {
+    expandedPlanIds.add(key);
+  }
+  renderDecideBoard();
+}
+window.toggleActivityCardExpand = toggleActivityCardExpand;
+
+function renderInlineActivityRequirementsHtml(collab) {
+  const items = Array.isArray(collab.items) ? collab.items : [];
+  const myEmail = (currentUser && currentUser.email || "").toLowerCase();
+  const expCalc = getExpensesCalculatorModule();
+
+  let bodyHtml = "";
+
+  if (collab.specialType === "boardgames_hub") {
+    const games = Array.isArray(collab.boardGames) ? collab.boardGames : [];
+    if (games.length === 0) {
+      bodyHtml = `<div class="activity-inline-empty">Aún no hay juegos de mesa registrados.</div>`;
+    } else {
+      bodyHtml = `<div class="activity-inline-req-list">` + games.map(g => {
+        const safeGameId = escapeHtmlSafe(String(g.id || "").replace(/\\/g, "\\\\").replace(/'/g, "\\'"));
+        const isMine = Boolean(myEmail && (g.ownerEmail || "").toLowerCase() === myEmail);
+        const ownerTag = g.ownerName
+          ? `<span class="activity-inline-owner is-covered">&#10003; ${escapeHtmlSafe(g.ownerName)}</span>`
+          : `<span class="activity-inline-owner is-missing">Sin dueño</span>`;
+        return `
+          <div class="activity-inline-req-item">
+            <div class="activity-inline-req-info">
+              <span class="activity-inline-req-name cat-text-fun">${escapeHtmlSafe(g.name)}</span>
+              ${ownerTag}
+            </div>
+            <button type="button" class="clarity-claim-btn ${g.ownerName ? (isMine ? "is-mine" : "is-claimed") : ""}" onclick="event.stopPropagation(); toggleClaimBoardGame(${collab.id}, '${safeGameId}')">${isMine ? "&#10003; Lo llevo" : (g.ownerName ? "Cubierto" : "Yo lo llevo")}</button>
+          </div>
+        `;
+      }).join("") + `</div>`;
+    }
+  } else {
+    const parts = [];
+    if (collab.specialType === "instagram_hub") {
+      const reels = Array.isArray(collab.reels) ? collab.reels : [];
+      if (reels.length > 0) {
+        parts.push(`<div class="activity-inline-subhead">Dinámicas propuestas (${reels.length})</div>`);
+        parts.push(`<div class="activity-inline-reels">` + reels.slice(0, 6).map(r => `
+          <div class="activity-inline-reel-line">
+            <strong>${escapeHtmlSafe(r.title || "Dinámica IG")}</strong>
+            ${r.description ? `<span> — ${escapeHtmlSafe(r.description)}</span>` : ""}
+          </div>
+        `).join("") + `</div>`);
+      }
+    }
+
+    if (items.length === 0) {
+      parts.push(`<div class="activity-inline-empty">No requiere insumos adicionales.</div>`);
+    } else {
+      parts.push(`<div class="activity-inline-subhead">Lo que se requiere (${items.length})</div>`);
+      parts.push(`<div class="activity-inline-req-list">` + items.map(item => {
+        const claimers = getItemClaimers(item);
+        const isMine = Boolean(myEmail && claimers.some(c => (c.email || "").toLowerCase() === myEmail));
+        const nonEdible = isNonEdibleItem(item);
+        const catKey = (expCalc && typeof expCalc.classifyUnifiedCategory === "function")
+          ? expCalc.classifyUnifiedCategory(item, { collabCategory: collab.category || "", isNonEdible: nonEdible })
+          : (nonEdible ? "equipment" : "food");
+        const safeItemIdAttr = String(item.id || "").replace(/\\/g, "\\\\").replace(/'/g, "\\'");
+        const claimersText = claimers.length > 0
+          ? `<span class="activity-inline-owner is-covered">&#10003; ${escapeHtmlSafe(claimers.map(c => c.name || c.email).join(", "))}</span>`
+          : `<span class="activity-inline-owner is-missing">Falta responsable</span>`;
+        const costTag = nonEdible
+          ? `<span class="activity-inline-cost is-zero">$0</span>`
+          : "";
+        return `
+          <div class="activity-inline-req-item">
+            <div class="activity-inline-req-info">
+              <span class="activity-inline-req-name cat-text-${catKey}">${escapeHtmlSafe(item.name)}</span>
+              ${costTag}
+              ${claimersText}
+            </div>
+            <button type="button" class="clarity-claim-btn ${isMine ? "is-mine" : (claimers.length > 0 ? "is-subtle" : "")}" data-claim-key="collab:${collab.id}:${escapeHtmlSafe(String(item.id || ""))}" onclick="event.stopPropagation(); toggleClaimItem(${collab.id}, '${safeItemIdAttr}')">${isMine ? "&#10003; Lo llevo" : (claimers.length > 0 ? "+ Sumarme" : "Yo lo llevo")}</button>
+          </div>
+        `;
+      }).join("") + `</div>`);
+    }
+    bodyHtml = parts.join("");
+  }
+
+  return `
+    <div class="activity-inline-req-wrap" onclick="event.stopPropagation()">
+      ${bodyHtml}
+      <div class="activity-inline-req-foot">
+        <button type="button" class="subm-inline-link" onclick="event.stopPropagation(); openPlanDetailDrawer(${collab.id})">Abrir panel completo &rarr;</button>
+      </div>
+    </div>
+  `;
+}
+
 function createTimelineActivityRow(collab, block) {
   const row = document.createElement("div");
   const isConfirmed = collab.decisionStatus === "confirmed";
+  const isExpanded = expandedPlanIds.has(String(collab.id)) || expandedPlanIds.has(collab.id);
+  const safeCid = String(collab.id).replace(/\\/g, "\\\\").replace(/'/g, "\\'");
   const votes = Array.isArray(collab.votes) ? collab.votes : [];
   const downvotes = Array.isArray(collab.downvotes) ? collab.downvotes : [];
   const myEmail = (currentUser && currentUser.email || "").toLowerCase();
@@ -10713,7 +10833,7 @@ function createTimelineActivityRow(collab, block) {
   let statusTone = "is-neutral";
   if (collab.specialType === "instagram_hub") {
     const nReels = (collab.reels || []).length;
-    statusSubtext = `${nReels} reels para votar${missingItems > 0 ? ` · faltan ${missingItems} cosas` : ""}`;
+    statusSubtext = `${nReels} dinámicas para votar${missingItems > 0 ? ` · faltan ${missingItems} cosas` : ""}`;
   } else if (collab.specialType === "boardgames_hub") {
     const games = collab.boardGames || [];
     const claimedGames = games.filter(g => g.ownerName).length;
@@ -10736,7 +10856,7 @@ function createTimelineActivityRow(collab, block) {
     : "";
   const quickControlsHtml = orgMod ? orgMod.renderQuickControlsHtml(collab.id, collab.stage, SCHEDULE_BLOCKS) : "";
 
-  row.className = `timeline-activity-row ${block.theme} ${isConfirmed ? "is-decision-confirmed" : ""} ${cardProps.isOrganizeMode ? "is-organize-mode" : ""}`;
+  row.className = `timeline-activity-row ${block.theme} ${isConfirmed ? "is-decision-confirmed" : ""} ${cardProps.isOrganizeMode ? "is-organize-mode" : ""} ${isExpanded ? "is-expanded" : ""}`;
   row.setAttribute("data-collab-id", String(collab.id));
   row.setAttribute("data-stage", block.key);
   if (cardProps.draggable) {
@@ -10752,29 +10872,32 @@ function createTimelineActivityRow(collab, block) {
   }
   row.onclick = () => {
     if (Date.now() < suppressNextCardClickUntil) return;
-    openPlanDetailDrawer(collab.id);
+    toggleActivityCardExpand(collab.id);
   };
 
   row.innerHTML = `
-    <div class="timeline-time-col">
-      <span class="timeline-clock-pill" style="color:${block.accent};">${escapeHtmlSafe(timeLabel)}</span>
-      <span class="timeline-node-dot" style="background:${block.accent};"></span>
-    </div>
-    <div class="timeline-main-col">
-      <div class="timeline-title-line">
-        ${isConfirmed ? `<span class="plan-chosen-dot" title="Actividad elegida"></span>` : ""}
-        <span class="timeline-activity-title">${escapeHtmlSafe(collab.title)}</span>
+    <div class="timeline-row-top">
+      <div class="timeline-time-col">
+        <span class="timeline-clock-pill" style="color:${block.accent};">${escapeHtmlSafe(timeLabel)}</span>
+        <span class="timeline-node-dot" style="background:${block.accent};"></span>
       </div>
-      <span class="timeline-activity-sub ${statusTone}">${statusSubtext}</span>
+      <div class="timeline-main-col">
+        <div class="timeline-title-line">
+          ${isConfirmed ? `<span class="plan-chosen-dot" title="Actividad elegida"></span>` : ""}
+          <span class="timeline-activity-title">${escapeHtmlSafe(collab.title)}</span>
+        </div>
+        <span class="timeline-activity-sub ${statusTone}">${statusSubtext}</span>
+      </div>
+      <div class="timeline-right-col">
+        ${dragHandleHtml}
+        ${quickControlsHtml}
+        <button type="button" class="btn-vote-collab ${hasVoted ? "is-voted" : ""}" data-vote-collab-id="${escapeHtmlSafe(String(collab.id))}" onclick="event.stopPropagation(); toggleVoteCollab('${safeCid}')" title="${hasVoted ? "Quitar voto a favor" : "Votar a favor"}">&#9650; ${votes.length}</button>
+        <button type="button" class="btn-vote-collab is-downvote ${hasDownvoted ? "is-downvoted" : ""}" onclick="event.stopPropagation(); toggleDownvoteCollab('${safeCid}')" title="${hasDownvoted ? "Quitar voto en contra" : "Votar en contra"}">&#9660; ${downvotes.length}</button>
+        <button type="button" class="timeline-edit-pencil-btn" onclick="event.stopPropagation(); openPlanDetailDrawer('${safeCid}', true)" title="Editar actividad">&#9998;</button>
+        <button type="button" class="activity-expand-icon-btn ${isExpanded ? "is-open" : ""}" onclick="event.stopPropagation(); toggleActivityCardExpand('${safeCid}')" aria-expanded="${isExpanded}" title="${isExpanded ? "Ocultar requisitos" : "Ver lo que se requiere"}">&#9662;</button>
+      </div>
     </div>
-    <div class="timeline-right-col">
-      ${dragHandleHtml}
-      ${quickControlsHtml}
-      <button type="button" class="btn-vote-collab ${hasVoted ? "is-voted" : ""}" data-vote-collab-id="${collab.id}" onclick="event.stopPropagation(); toggleVoteCollab(${collab.id})" title="${hasVoted ? "Quitar voto a favor" : "Votar a favor"}">&#9650; ${votes.length}</button>
-      <button type="button" class="btn-vote-collab is-downvote ${hasDownvoted ? "is-downvoted" : ""}" onclick="event.stopPropagation(); toggleDownvoteCollab(${collab.id})" title="${hasDownvoted ? "Quitar voto en contra" : "Votar en contra"}">&#9660; ${downvotes.length}</button>
-      <button type="button" class="timeline-edit-pencil-btn" onclick="event.stopPropagation(); openPlanDetailDrawer(${collab.id}, true)" title="Editar actividad">&#9998;</button>
-      <span class="timeline-open-chevron" aria-hidden="true">&#8250;</span>
-    </div>
+    ${isExpanded ? renderInlineActivityRequirementsHtml(collab) : ""}
   `;
   return row;
 }

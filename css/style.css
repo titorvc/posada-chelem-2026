@@ -6008,6 +6008,168 @@ body {
   border-radius: 4px;
 }
 
+/* --- Tarjetas de actividades desplegables (requisitos inline) --- */
+.timeline-activity-row {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+}
+
+.timeline-row-top {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+}
+
+.itinerary-pending-card-wrap {
+  border-bottom: 1px solid var(--border);
+}
+
+.itinerary-pending-card-wrap:last-child {
+  border-bottom: none;
+}
+
+.itinerary-pending-card-wrap .itinerary-pending-row {
+  border-bottom: none;
+}
+
+.activity-expand-pill {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: var(--ink-muted);
+  background: var(--bg-subtle);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 2px 8px;
+  white-space: nowrap;
+}
+
+.activity-expand-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--bg-card);
+  color: var(--ink-secondary);
+  font-size: 0.85rem;
+  cursor: pointer;
+  transition: transform 0.18s ease, background 0.15s ease, color 0.15s ease;
+}
+
+.activity-expand-icon-btn:hover {
+  background: var(--bg-subtle);
+  color: var(--ink);
+}
+
+.activity-expand-icon-btn.is-open {
+  transform: rotate(180deg);
+  background: var(--bg-subtle);
+  color: var(--ink);
+}
+
+.activity-inline-req-wrap {
+  margin-top: 8px;
+  padding: 10px 12px;
+  border-top: 1px dashed var(--border);
+  background: var(--bg-page);
+  border-radius: 0 0 10px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.activity-inline-subhead {
+  font-size: 0.72rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--ink-muted);
+}
+
+.activity-inline-req-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.activity-inline-req-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 7px 10px;
+  border-radius: 8px;
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+}
+
+.activity-inline-req-info {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.activity-inline-req-name {
+  font-size: 0.84rem;
+  font-weight: 700;
+}
+
+.activity-inline-cost.is-zero {
+  font-size: 0.7rem;
+  font-weight: 700;
+  color: var(--ink-muted);
+  background: var(--bg-subtle);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 1px 6px;
+}
+
+.activity-inline-owner {
+  font-size: 0.74rem;
+  font-weight: 600;
+}
+
+.activity-inline-owner.is-covered {
+  color: var(--pine-accent);
+}
+
+.activity-inline-owner.is-missing {
+  color: var(--amber-accent);
+}
+
+.activity-inline-reels {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.activity-inline-reel-line {
+  font-size: 0.8rem;
+  color: var(--ink-secondary);
+  line-height: 1.35;
+}
+
+.activity-inline-empty {
+  font-size: 0.8rem;
+  color: var(--ink-muted);
+}
+
+.activity-inline-req-foot {
+  display: flex;
+  justify-content: flex-end;
+  padding-top: 2px;
+}
+
 /* ==========================================================================
    BREAKPOINTS UNIFICADOS ESTRICTOS (1024px y 640px + reduced-motion)
    ========================================================================== */
