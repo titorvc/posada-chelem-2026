@@ -1367,6 +1367,9 @@ function getEffectiveItemCostMXN(sourceType, collabIdOrNull, itemOrName) {
   return estimateTotalCostMXNFor13(itemOrName);
 }
 
+let hasInitialCloudSync = false;
+let queuedCloudPushBeforeInit = false;
+
 async function syncFetchFromCloud() {
   const fetchStartedAt = Date.now();
   try {
@@ -1378,11 +1381,12 @@ async function syncFetchFromCloud() {
       cache: "no-store"
     });
     if (!res.ok) return;
-    // Si el usuario hizo un cambio local mientras esta descarga estaba en vuelo, NO sobrescribir
-    if (lastLocalMutationAt > fetchStartedAt || pendingCloudPush) {
+    // Si ya completamos la sincronización inicial y el usuario hizo un cambio local mientras esta descarga estaba en vuelo, NO sobrescribir
+    if (hasInitialCloudSync && (lastLocalMutationAt > fetchStartedAt || pendingCloudPush)) {
       return;
     }
     const rows = await res.json();
+    hasInitialCloudSync = true;
     if (rows && rows.length > 0 && rows[0].data) {
       const cloud = rows[0].data;
       let needsCloudCleanup = false;
@@ -1427,7 +1431,9 @@ async function syncFetchFromCloud() {
 
       if (cloud.pusioContest) {
         pusioContest = cloud.pusioContest;
-        if (typeof sanitizePusioContestVotes === "function") sanitizePusioContestVotes(true);
+        if (typeof sanitizePusioContestVotes === "function" && sanitizePusioContestVotes(true)) {
+          needsCloudCleanup = true;
+        }
         localStorage.setItem("posada_pusio_contest_v10", JSON.stringify(pusioContest));
       }
 
@@ -1485,7 +1491,8 @@ async function syncFetchFromCloud() {
 
       seedUnlockedTitlesBaseline(currentUser);
       renderAll();
-      if (needsCloudCleanup) {
+      if (needsCloudCleanup || queuedCloudPushBeforeInit) {
+        queuedCloudPushBeforeInit = false;
         syncPushToCloud(true);
       }
     }
@@ -1640,6 +1647,12 @@ function applyCleanResetEpoch() {
 async function flushCloudPushNow(isUnload = false) {
   clearTimeout(syncDebounceTimer);
   pendingCloudPush = false;
+  // Guardrail anti-sobrescritura: jamás escribir en Supabase antes de haber descargado
+  // el estado remoto al menos una vez (evita que un cliente vacío borre la nube).
+  if (!hasInitialCloudSync) {
+    queuedCloudPushBeforeInit = true;
+    return;
+  }
   try {
     const payload = {
       key: "global_state",
@@ -2872,8 +2885,9 @@ function renderCarsSection() {
         toggleCarCardExpand(car.id);
       };
 
+      const canRetireCar = typeof canDeleteEntity === "function" ? canDeleteEntity("car", car) : isMine;
       slot.innerHTML = `
-        ${isMine ? `<button type="button" class="car-retire-quick-btn" title="Quitar mi auto" onclick="event.stopPropagation(); retireCar('${safeCarId}')">&times;</button>` : ''}
+        ${canRetireCar ? `<button type="button" class="car-retire-quick-btn" title="${isMine ? 'Quitar mi auto' : 'Quitar auto (Admin)'}" onclick="event.stopPropagation(); retireCar('${safeCarId}')">&times;</button>` : ''}
         <div class="car-card-top-row">
           <svg class="car-silhouette-svg" viewBox="0 0 44 28" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <path d="M4 17h36v5a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-5z"/>
@@ -4534,6 +4548,61 @@ function isAdminUser() {
   );
 }
 
+// Configuración centralizada de permisos de eliminación:
+// - Solo el organizador (Tito) puede eliminar elementos globales / de todos.
+// - Cada participante puede eliminar únicamente lo que él propuso o aportó.
+const DELETE_PERMISSIONS_CONFIG = {
+  organizerOnlyGlobalDelete: true,
+  allowSelfDeleteOwnContributions: true,
+  organizerEmails: ["titorvc08@gmail.com", "roberto.vargas99@outlook.com"]
+};
+
+function isCurrentUserMatch(email, name) {
+  if (!currentUser) return false;
+  const myEmail = (currentUser.email || "").trim().toLowerCase();
+  const myName = (currentUser.name || "").trim().toLowerCase();
+  const targetEmail = (email || "").trim().toLowerCase();
+  const targetName = (name || "").trim().toLowerCase();
+  if (myEmail && targetEmail && myEmail === targetEmail) return true;
+  if (!targetEmail && myName && targetName && myName === targetName) return true;
+  return false;
+}
+
+function canDeleteEntity(entityType, entity, parentEntity = null) {
+  if (!currentUser || !entity) return false;
+  if (isAdminUser()) return true;
+  if (!DELETE_PERMISSIONS_CONFIG.allowSelfDeleteOwnContributions) return false;
+
+  switch (entityType) {
+    case "collab": {
+      if (entity.isCurated) return false;
+      const authorNorm = (entity.author || "").trim().toLowerCase();
+      if (!entity.authorEmail && (!authorNorm || authorNorm === "pus.io" || authorNorm === "posada chelem" || authorNorm === "todos")) {
+        return false;
+      }
+      return isCurrentUserMatch(entity.authorEmail, entity.author);
+    }
+    case "subitem":
+      if (isCurrentUserMatch(entity.addedByEmail, entity.addedByName)) return true;
+      if (parentEntity && canDeleteEntity("collab", parentEntity)) return true;
+      return false;
+    case "car":
+      return isCurrentUserMatch(entity.driverEmail, entity.driver);
+    case "contestSubmission":
+      return isCurrentUserMatch(entity.authorEmail, entity.authorName);
+    case "rewardIdea":
+      return isCurrentUserMatch(entity.authorEmail, entity.authorName);
+    case "expense":
+      return isCurrentUserMatch(entity.paidByEmail, entity.paidByName);
+    case "boardGame":
+      return isCurrentUserMatch(entity.addedByEmail, entity.addedByName);
+    case "instagramReel":
+      return isCurrentUserMatch(entity.addedByEmail, entity.addedByName);
+    default:
+      return false;
+  }
+}
+
 let editingSubItem = null;
 let movingSubItemState = null;
 
@@ -4681,13 +4750,7 @@ function confirmMoveSubItem(e) {
 }
 
 function canManagePlan(collab) {
-  if (!currentUser || !collab) return false;
-  if (isAdminUser()) return true;
-  const isAuthor = (
-    (collab.authorEmail && collab.authorEmail.toLowerCase() === (currentUser.email || "").toLowerCase()) ||
-    (collab.author && collab.author.toLowerCase() === (currentUser.name || "").toLowerCase())
-  );
-  return Boolean(isAuthor);
+  return canDeleteEntity("collab", collab);
 }
 
 function startEditSubItem(collabId, itemId) {
@@ -4734,17 +4797,19 @@ function saveEditSubItem(collabId, itemId) {
 }
 
 function deleteSubItem(collabId, itemId) {
-  const collab = collaborations.find(c => c.id === collabId);
+  if (!requireAuth()) return;
+  const collab = collaborations.find(c => String(c.id) === String(collabId));
   if (!collab) return;
-  if (!canManagePlan(collab)) {
-    showToast("Solo el creador o Tito (Admin) pueden eliminar este elemento.");
+  const itemIndex = collab.items.findIndex(i => String(i.id) === String(itemId));
+  if (itemIndex === -1) return;
+  const item = collab.items[itemIndex];
+
+  if (!canDeleteEntity("subitem", item, collab)) {
+    showToast("Solo Tito (organizador) puede eliminar insumos generales. Tú solo puedes eliminar los que agregaste.");
     return;
   }
 
-  const itemIndex = collab.items.findIndex(i => String(i.id) === String(itemId));
-  if (itemIndex === -1) return;
-
-  const itemName = collab.items[itemIndex].name;
+  const itemName = item.name;
   collab.items.splice(itemIndex, 1);
   if (editingSubItem && editingSubItem.collabId === collabId && editingSubItem.itemId === itemId) {
     editingSubItem = null;
@@ -4826,6 +4891,7 @@ function createPlanCardElement(collab, catClass) {
         </div>
       `;
     } else {
+      const canDelThisItem = canDeleteEntity("subitem", item, collab);
       const manageControls = canManage ? `
         <div class="subitem-manage-btns">
           <button type="button" class="subitem-btn-icon move" onclick="openMoveSubItemModal(${collab.id}, '${item.id}')" title="Mover a otra actividad o crear una nueva">
@@ -4838,7 +4904,13 @@ function createPlanCardElement(collab, catClass) {
             <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
           </button>
         </div>
-      ` : "";
+      ` : (canDelThisItem ? `
+        <div class="subitem-manage-btns">
+          <button type="button" class="subitem-btn-icon delete" onclick="deleteSubItem(${collab.id}, '${item.id}')" title="Eliminar el elemento que agregaste">
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
+          </button>
+        </div>
+      ` : "");
 
       const assigneeTooltip = isMineClaim
         ? `Asignado a ${claimersLabel}. Clic para salirte de este insumo.`
@@ -4981,9 +5053,7 @@ function createPlanCardElement(collab, catClass) {
               ? `<button type="button" class="vote-delete-plan-btn" onclick="deleteCollab('${collab.id}')" title="Eliminar esta actividad definitivamente">
                    Eliminar actividad
                  </button>`
-              : `<button type="button" class="vote-delete-plan-btn ${hasVotedDelete ? 'voted' : ''}" onclick="voteDeleteCollab('${collab.id}')" title="Si se alcanza mayoría (${majorityNeeded} votos), esta actividad se elimina automáticamente">
-                   ${deleteVotes.length > 0 ? `Eliminar (${deleteVotes.length}/${majorityNeeded})` : 'Solicitar eliminar'}
-                 </button>`
+              : ``
           }
         </div>
         ${
@@ -5277,7 +5347,9 @@ function addCustomSubItem(e, collabId) {
     id: "item_" + Date.now() + "_" + Math.floor(Math.random() * 1000),
     name: val.charAt(0).toUpperCase() + val.slice(1),
     claimedBy: null,
-    claimedByEmail: null
+    claimedByEmail: null,
+    addedByEmail: currentUser.email || "",
+    addedByName: currentUser.name || ""
   });
 
   input.value = "";
@@ -5294,8 +5366,8 @@ function deleteCollab(collabId) {
   if (targetIdx === -1) return;
   const targetPlan = collaborations[targetIdx];
 
-  if (!isAdminUser() && !canManagePlan(targetPlan)) {
-    showToast("Solo quien propuso esta idea o Tito (Admin) puede eliminarla directamente.");
+  if (!canDeleteEntity("collab", targetPlan)) {
+    showToast("Solo Tito (organizador) puede eliminar actividades de todos. Tú solo puedes eliminar las que propusiste.");
     return;
   }
 
@@ -5323,6 +5395,10 @@ function deleteCollab(collabId) {
 
 function voteDeleteCollab(collabId) {
   if (!requireAuth()) return;
+  if (DELETE_PERMISSIONS_CONFIG.organizerOnlyGlobalDelete && !isAdminUser()) {
+    showToast("Solo Tito (organizador) puede eliminar actividades generales. Tú puedes eliminar únicamente lo que propusiste.");
+    return;
+  }
   const targetIdx = collaborations.findIndex(c => String(c.id) === String(collabId));
   if (targetIdx === -1) return;
   const collab = collaborations[targetIdx];
@@ -5822,7 +5898,7 @@ function openCarDetailModal(carId) {
 
       <div class="subm-footer-actions">
         ${(isMine || isAdminUser()) ? `<button type="button" class="subm-foot-btn is-primary" onclick="openEditCarModal(${car.id})">Editar auto</button>` : ""}
-        ${isMine ? `<button type="button" class="subm-foot-btn is-danger" onclick="retireCar(${car.id})">Quitar auto</button>` : ""}
+        ${canDeleteEntity("car", car) ? `<button type="button" class="subm-foot-btn is-danger" onclick="retireCar(${car.id})">Quitar auto</button>` : ""}
         ${!isMine && amIPassenger ? `<button type="button" class="subm-foot-btn" onclick="leaveCar(${car.id})">Bajarme</button>` : ""}
       </div>
     </div>
@@ -5927,12 +6003,8 @@ function retireCar(id) {
   const car = carsList.find(c => c.id === id);
   if (!car) return;
 
-  const isMine = currentUser && (
-    (car.driverEmail && car.driverEmail.toLowerCase() === currentUser.email.toLowerCase()) ||
-    (car.driver && car.driver.toLowerCase() === currentUser.name.toLowerCase())
-  );
-  if (!isMine) {
-    showToast("Solo quien registró este auto puede retirarlo.");
+  if (!canDeleteEntity("car", car)) {
+    showToast("Solo quien registró este auto o Tito (organizador) puede retirarlo.");
     return;
   }
 
@@ -6623,10 +6695,8 @@ function deleteRewardIdea(rewardId) {
   if (idx === -1) return;
 
   const target = pusioContest.rewardIdeas[idx];
-  const myEmail = (currentUser.email || "").toLowerCase();
-  const isOwner = target.authorEmail && target.authorEmail.toLowerCase() === myEmail;
-  if (!isAdminUser() && !isOwner) {
-    showToast("Solo quien sugirió este premio o Tito (Admin) puede eliminarlo.");
+  if (!canDeleteEntity("rewardIdea", target)) {
+    showToast("Solo quien sugirió este premio o Tito (organizador) puede eliminarlo.");
     return;
   }
 
@@ -6817,10 +6887,8 @@ function deleteContestSubmission(subId) {
   if (idx === -1) return;
 
   const target = list[idx];
-  const isOwner = (target.authorEmail || "").toLowerCase() === (currentUser.email || "").toLowerCase();
-  const isAdmin = (currentUser.email || "").toLowerCase() === "titorvc08@gmail.com" || (currentUser.name || "").toLowerCase() === "tito";
-  if (!isOwner && !isAdmin) {
-    showToast("Solo el autor o Tito (Admin) pueden eliminar este diseño.");
+  if (!canDeleteEntity("contestSubmission", target)) {
+    showToast("Solo el autor o Tito (organizador) pueden eliminar este diseño.");
     return;
   }
 
@@ -6840,9 +6908,6 @@ function deleteContestSubmission(subId) {
 }
 
 function renderContestSubmissions() {
-  if (sanitizePusioContestVotes(true)) {
-    saveState();
-  }
   const podiumEl = document.getElementById("contestPodium");
   const grid = document.getElementById("contestSubmissionsGrid");
   const countBadge = document.getElementById("contestSubmissionsCount");
@@ -6929,6 +6994,8 @@ window.openModal = openModal;
 window.closeModal = closeModal;
 window.deleteCollab = deleteCollab;
 window.voteDeleteCollab = voteDeleteCollab;
+window.DELETE_PERMISSIONS_CONFIG = DELETE_PERMISSIONS_CONFIG;
+window.canDeleteEntity = canDeleteEntity;
 window.voteRewardIdea = voteRewardIdea;
 window.deleteRewardIdea = deleteRewardIdea;
 window.removePendingProposalItem = removePendingProposalItem;
@@ -7193,9 +7260,8 @@ function deleteExpenseRecord(expId) {
   const idx = expensesList.findIndex(x => String(x.id) === String(expId));
   if (idx < 0) return;
   const exp = expensesList[idx];
-  const isOwner = (exp.paidByEmail || "").toLowerCase() === (currentUser.email || "").toLowerCase();
-  if (!isOwner && !isAdminUser()) {
-    showToast("Solo quien registró el gasto puede eliminarlo.");
+  if (!canDeleteEntity("expense", exp)) {
+    showToast("Solo quien registró el gasto o Tito (organizador) puede eliminarlo.");
     return;
   }
   expensesList.splice(idx, 1);
@@ -10099,12 +10165,30 @@ function addBoardGameOption(e, collabId) {
     name,
     votes: [currentUser.email],
     ownerName: "",
-    ownerEmail: ""
+    ownerEmail: "",
+    addedByEmail: currentUser.email || "",
+    addedByName: currentUser.name || ""
   });
   if (input) input.value = "";
   saveState();
   renderAll();
   showToast(`"${name}" agregado a Juegos de Mesa`);
+}
+
+function deleteBoardGameOption(collabId, gameId) {
+  if (!requireAuth()) return;
+  const c = (collaborations || []).find(x => String(x.id) === String(collabId));
+  if (!c || !Array.isArray(c.boardGames)) return;
+  const idx = c.boardGames.findIndex(g => String(g.id) === String(gameId));
+  if (idx === -1) return;
+  if (!canDeleteEntity("boardGame", c.boardGames[idx], c)) {
+    showToast("Solo Tito (organizador) o quien propuso este juego puede eliminarlo.");
+    return;
+  }
+  const removed = c.boardGames.splice(idx, 1)[0];
+  saveState();
+  renderAll();
+  showToast(`Juego eliminado: ${removed.name}`);
 }
 
 let editingInstagramReel = null; // { collabId, reelId }
@@ -10196,7 +10280,9 @@ function addInstagramReelOption(e, collabId) {
     description,
     materials,
     url,
-    votes: [currentUser.email.toLowerCase()]
+    votes: [currentUser.email.toLowerCase()],
+    addedByEmail: currentUser.email || "",
+    addedByName: currentUser.name || ""
   });
   if (titleEl) titleEl.value = "";
   if (urlEl) urlEl.value = "";
@@ -10205,6 +10291,22 @@ function addInstagramReelOption(e, collabId) {
   saveState();
   renderAll();
   showToast("Dinámica agregada para votación");
+}
+
+function deleteInstagramReelOption(collabId, reelId) {
+  if (!requireAuth()) return;
+  const c = (collaborations || []).find(x => String(x.id) === String(collabId));
+  if (!c || !Array.isArray(c.reels)) return;
+  const idx = c.reels.findIndex(r => String(r.id) === String(reelId));
+  if (idx === -1) return;
+  if (!canDeleteEntity("instagramReel", c.reels[idx], c)) {
+    showToast("Solo Tito (organizador) o quien propuso esta dinámica puede eliminarla.");
+    return;
+  }
+  const removed = c.reels.splice(idx, 1)[0];
+  saveState();
+  renderAll();
+  showToast(`Dinámica eliminada: ${removed.title || "Reel"}`);
 }
 
 function renderInstagramHub(collab, opts = {}) {
@@ -11223,6 +11325,7 @@ function renderPlanDetailDrawer() {
         `;
       }
 
+      const canDelThisItem = canDeleteEntity("subitem", item, collab);
       const editControlsHtml = drawerEditMode ? `
         <div class="drawer-item-edit-tools">
           <button type="button" class="btn-toggle-non-edible" onclick="toggleItemNonEdible(${collab.id}, '${safeItemIdAttr}')" title="${nonEdible ? 'Marcar con costo' : 'Marcar sin costo ($0)'}">${nonEdible ? '$+' : '$0'}</button>
@@ -11230,9 +11333,15 @@ function renderPlanDetailDrawer() {
             <button type="button" class="subitem-btn-icon move" onclick="openMoveSubItemModal(${collab.id}, '${safeItemIdAttr}')" title="Mover">&#8644;</button>
             <button type="button" class="subitem-btn-icon edit" onclick="startEditSubItem(${collab.id}, '${safeItemIdAttr}')" title="Editar">&#9998;</button>
             <button type="button" class="subitem-btn-icon delete" onclick="deleteSubItem(${collab.id}, '${safeItemIdAttr}')" title="Eliminar">&times;</button>
-          ` : ""}
+          ` : (canDelThisItem ? `
+            <button type="button" class="subitem-btn-icon delete" onclick="deleteSubItem(${collab.id}, '${safeItemIdAttr}')" title="Eliminar el insumo que agregaste">&times;</button>
+          ` : "")}
         </div>
-      ` : "";
+      ` : (canDelThisItem ? `
+        <div class="drawer-item-edit-tools">
+          <button type="button" class="subitem-btn-icon delete" onclick="deleteSubItem(${collab.id}, '${safeItemIdAttr}')" title="Eliminar el insumo que agregaste">&times;</button>
+        </div>
+      ` : "");
 
       let ctaHtml = "";
       if (isMineClaim) {
