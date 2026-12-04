@@ -1970,16 +1970,8 @@ function renderQuickNavBar() {
   const confirmedAtt = (attendeesList || []).filter(u => u.attendance === "confirmed").length;
   if (attEl) attEl.textContent = `${confirmedAtt}/${totalAtt}`;
 
-  let totalCarCapacity = 0;
-  let takenCarSeats = 0;
-  (carsList || []).forEach(c => {
-    const s = Number(c.seats) || 3;
-    const p = Array.isArray(c.passengers) ? c.passengers.length : 0;
-    totalCarCapacity += (s + 1);
-    takenCarSeats += (p + 1);
-  });
-  const freeCarSeats = Math.max(0, totalCarCapacity - takenCarSeats);
-  if (carsEl) carsEl.textContent = `${freeCarSeats} disp. · ${takenCarSeats} ocup.`;
+  const carsCount = (carsList || []).length;
+  if (carsEl) carsEl.textContent = `${carsCount} ${carsCount === 1 ? "auto" : "autos"}`;
 
   const activeCollabsCount = (collaborations || []).filter(c => c && c.decisionStatus !== "cancelled").length;
   if (decideEl) decideEl.textContent = String(activeCollabsCount);
@@ -2784,7 +2776,7 @@ function renderCarsSection() {
   const totalFreeSeats = Math.max(0, totalCarCapacity - totalCarTaken);
 
   if (capacityStats) {
-    capacityStats.textContent = `${totalFreeSeats} disponibles · ${totalCarTaken} ocupados`;
+    capacityStats.textContent = `${totalFreeSeats} ${totalFreeSeats === 1 ? "asiento disponible" : "asientos disponibles"}`;
   }
   if (capacityFill) {
     const pct = totalCarCapacity > 0 ? Math.min(100, Math.round((totalCarTaken / totalCarCapacity) * 100)) : 0;
