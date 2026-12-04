@@ -2696,6 +2696,7 @@ function renderCrewAvatarBoard() {
       tierKey: "pending",
       tierLabel: "Por confirmar",
       itemsCount: 0,
+      aportesCount: 0,
       balancePct: 0,
       effectiveUnits: 0,
       specialtyBadges: [],
@@ -2748,7 +2749,7 @@ function renderCrewAvatarBoard() {
       </div>
       ${specialtyHtml}
       <div class="epic-card-metrics">
-        <span>${m.itemsCount} aporte${m.itemsCount === 1 ? "" : "s"}</span>
+        <span>${(m.aportesCount ?? m.itemsCount ?? 0)} aporte${(m.aportesCount ?? m.itemsCount ?? 0) === 1 ? "" : "s"}</span>
         <strong>${progressText}</strong>
       </div>
       <div class="epic-card-bar">
@@ -7858,6 +7859,7 @@ function computePosadaFinanceAndTiers() {
     memberMetrics[em] = {
       user: u,
       itemsCount: 0,
+      allClaimedItemsCount: 0,
       edibleItemsCount: 0,
       equipmentCount: 0,
       basicsCount: 0,
@@ -7904,16 +7906,19 @@ function computePosadaFinanceAndTiers() {
         totalEstimatedConsumables += est;
         if (claimers.length > 0) filledSlots += 1;
       }
-      if (claimers.length > 0 && isConfirmedPlan) {
-        const share = est > 0 ? Math.round(est / claimers.length) : 0;
+      if (claimers.length > 0) {
+        const share = (isConfirmedPlan && est > 0) ? Math.round(est / claimers.length) : 0;
         claimers.forEach(cl => {
           const em = (cl.email || "").toLowerCase();
           if (memberMetrics[em]) {
-            memberMetrics[em].itemsCount += 1;
-            memberMetrics[em].claimedNames.push(`${it.name || ""} ${c.title || ""}`);
-            if (nonEdible) memberMetrics[em].equipmentCount += 1;
-            else memberMetrics[em].edibleItemsCount += 1;
-            memberMetrics[em].estimatedCost += share;
+            memberMetrics[em].allClaimedItemsCount += 1;
+            if (isConfirmedPlan) {
+              memberMetrics[em].itemsCount += 1;
+              memberMetrics[em].claimedNames.push(`${it.name || ""} ${c.title || ""}`);
+              if (nonEdible) memberMetrics[em].equipmentCount += 1;
+              else memberMetrics[em].edibleItemsCount += 1;
+              memberMetrics[em].estimatedCost += share;
+            }
           }
         });
       }
@@ -7926,14 +7931,17 @@ function computePosadaFinanceAndTiers() {
         const k = (vEm || "").toLowerCase();
         if (memberMetrics[k]) memberMetrics[k].votesCastCount += 1;
       });
-      if (bg.ownerEmail && isConfirmedPlan) {
-        filledSlots += 1;
+      if (bg.ownerEmail) {
         const em = bg.ownerEmail.toLowerCase();
         if (memberMetrics[em]) {
-          memberMetrics[em].itemsCount += 1;
-          memberMetrics[em].equipmentCount += 1;
-          memberMetrics[em].boardGamesCount += 1;
-          memberMetrics[em].claimedNames.push(bg.name || "juego de mesa");
+          memberMetrics[em].allClaimedItemsCount += 1;
+          if (isConfirmedPlan) {
+            filledSlots += 1;
+            memberMetrics[em].itemsCount += 1;
+            memberMetrics[em].equipmentCount += 1;
+            memberMetrics[em].boardGamesCount += 1;
+            memberMetrics[em].claimedNames.push(bg.name || "juego de mesa");
+          }
         }
       }
     });
@@ -7960,6 +7968,7 @@ function computePosadaFinanceAndTiers() {
       claimers.forEach(cl => {
         const em = (cl.email || "").toLowerCase();
         if (memberMetrics[em]) {
+          memberMetrics[em].allClaimedItemsCount += 1;
           memberMetrics[em].itemsCount += 1;
           memberMetrics[em].basicsCount += 1;
           memberMetrics[em].claimedNames.push(add.name || "");
@@ -7990,6 +7999,12 @@ function computePosadaFinanceAndTiers() {
     const structuralFull = m.isHost || m.isDriver || m.isOrganizer;
     const rawUnits = m.itemsCount + (m.communityPaid > 0 ? 1 : 0);
     const effectiveUnits = structuralFull ? fairItemsTarget : Math.min(fairItemsTarget, rawUnits);
+    const aportesCount =
+      (m.allClaimedItemsCount || 0) +
+      (m.votesCastCount || 0) +
+      (m.isDriver ? 1 : 0) +
+      (m.communityPaid > 0 ? 1 : 0);
+    m.aportesCount = aportesCount;
 
     let hostPts = 0;
     let organizerPts = 0;
