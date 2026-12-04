@@ -2829,7 +2829,15 @@ function renderCarsSection() {
       }
 
       const slot = document.createElement("div");
-      slot.className = `car-slot filled ${occClass} ${isMine ? 'is-mine' : ''}`;
+      const safeCarId = String(car.id).replace(/\\/g, "\\\\").replace(/'/g, "\\'");
+      const isCarExpanded = expandedCarIds.has(String(car.id));
+      const myEmailLow = (currentUser && currentUser.email || "").toLowerCase();
+      const amIPassengerHere = Boolean(myEmailLow && passengers.some(p => (p.email || "").toLowerCase() === myEmailLow));
+      const amIInAnyOtherCar = Boolean(myEmailLow && !amIPassengerHere && (carsList || []).some(other =>
+        String(other.id) !== String(car.id) && Array.isArray(other.passengers) && other.passengers.some(p => (p.email || "").toLowerCase() === myEmailLow)
+      ));
+
+      slot.className = `car-slot filled ${occClass} ${isMine ? 'is-mine' : ''} ${isCarExpanded ? 'is-expanded' : ''}`;
 
       let dotsHtml = `<span class="seat-dot driver-dot" title="Conductor: ${escapeHtmlSafe(car.driver)}"></span>`;
       for (let s = 0; s < totalSeats; s++) {
@@ -2841,14 +2849,37 @@ function renderCarsSection() {
         }
       }
 
-      slot.title = `Auto de ${car.driver}: ${occLabel} (${totalPeople}/${totalCapacity} a bordo). Clic para ver detalles.`;
+      const ridersHtml = [
+        `<div class="car-inline-rider is-driver"><strong>${escapeHtmlSafe(car.driver)}</strong><span class="car-inline-role">Piloto</span></div>`,
+        ...(passengers.length > 0
+          ? passengers.map(p => {
+              const isMe = Boolean(myEmailLow && (p.email || "").toLowerCase() === myEmailLow);
+              return `<div class="car-inline-rider ${isMe ? "is-me" : ""}"><span>${escapeHtmlSafe(p.name || p.email)}</span>${isMe ? `<span class="car-inline-role is-me">Tú</span>` : `<span class="car-inline-role">Pasajero</span>`}</div>`;
+            })
+          : [`<div class="car-inline-empty">Aún no hay pasajeros anotados.</div>`])
+      ].join("");
+
+      const inlineActionsHtml = [
+        (!isMine && amIPassengerHere)
+          ? `<button type="button" class="btn btn-secondary btn-sm" onclick="event.stopPropagation(); leaveCar('${safeCarId}')">Bajarme de este auto</button>`
+          : "",
+        (!isMine && !amIPassengerHere && !isCarFull)
+          ? `<button type="button" class="btn btn-pusio btn-sm" onclick="event.stopPropagation(); joinCarAsPassenger('${safeCarId}')">${amIInAnyOtherCar ? "Cambiarme a este auto" : "Subirme a este auto"}</button>`
+          : "",
+        (isMine || (typeof isAdminUser === "function" && isAdminUser()))
+          ? `<button type="button" class="btn btn-secondary btn-sm" onclick="event.stopPropagation(); openEditCarModal('${safeCarId}')">Editar auto</button>`
+          : "",
+        `<button type="button" class="subm-inline-link" onclick="event.stopPropagation(); openCarDetailModal('${safeCarId}')">Más opciones</button>`
+      ].filter(Boolean).join("");
+
+      slot.title = `Auto de ${car.driver}: ${occLabel} (${totalPeople}/${totalCapacity} a bordo). Clic para desplegar detalles.`;
       slot.onclick = (e) => {
-        if (e.target.closest(".car-retire-quick-btn")) return;
-        openCarDetailModal(car.id);
+        if (e.target.closest("button, a, select, input, .car-inline-drawer")) return;
+        toggleCarCardExpand(car.id);
       };
 
       slot.innerHTML = `
-        ${isMine ? `<button type="button" class="car-retire-quick-btn" title="Quitar mi auto" onclick="retireCar(${car.id})">&times;</button>` : ''}
+        ${isMine ? `<button type="button" class="car-retire-quick-btn" title="Quitar mi auto" onclick="event.stopPropagation(); retireCar('${safeCarId}')">&times;</button>` : ''}
         <div class="car-card-top-row">
           <svg class="car-silhouette-svg" viewBox="0 0 44 28" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <path d="M4 17h36v5a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-5z"/>
@@ -2867,7 +2898,21 @@ function renderCarsSection() {
         </div>
         <span class="car-slot-desc">${escapeHtmlSafe(car.model)}</span>
         ${isCarFull ? `<span class="car-full-badge">¡Caravana completa!</span>` : ''}
-        <span class="car-status-pill">${escapeHtmlSafe(occLabel)}</span>
+        <div class="car-card-footer-row">
+          <span class="car-status-pill">${escapeHtmlSafe(occLabel)}</span>
+          <button type="button" class="car-expand-toggle" onclick="event.stopPropagation(); toggleCarCardExpand('${safeCarId}')" aria-expanded="${isCarExpanded}">${isCarExpanded ? "Ocultar &#9652;" : "Ver menú &#9662;"}</button>
+        </div>
+        ${isCarExpanded ? `
+          <div class="car-inline-drawer" onclick="event.stopPropagation()">
+            <div class="car-inline-meta">
+              <span><strong>Salida:</strong> ${escapeHtmlSafe(car.time || "Horario por acordar")}</span>
+              <span><strong>Zona:</strong> ${escapeHtmlSafe(car.zone || "Mérida")}</span>
+            </div>
+            <div class="car-inline-riders-head">Quiénes van (${totalPeople}/${totalCapacity})</div>
+            <div class="car-inline-riders">${ridersHtml}</div>
+            <div class="car-inline-actions">${inlineActionsHtml}</div>
+          </div>
+        ` : ""}
       `;
       carsGrid.appendChild(slot);
     } else {
@@ -2893,6 +2938,19 @@ function renderCarsSection() {
     }
   }
 }
+
+let expandedCarIds = new Set();
+
+function toggleCarCardExpand(carId) {
+  const key = String(carId);
+  if (expandedCarIds.has(key)) {
+    expandedCarIds.delete(key);
+  } else {
+    expandedCarIds.add(key);
+  }
+  renderCarsSection();
+}
+window.toggleCarCardExpand = toggleCarCardExpand;
 
 function renderSummaryPanel() {
   renderCrewAvatarBoard();
@@ -5649,7 +5707,7 @@ function checkAuthDeduplication() {
 }
 
 function openCarDetailModal(carId) {
-  const car = carsList.find(c => c.id === carId);
+  const car = carsList.find(c => String(c.id) === String(carId));
   if (!car) return;
 
   const totalSeats = Number(car.seats) || 3;
@@ -5821,7 +5879,7 @@ function joinCarSelectedPerson(carId) {
 
 function joinCarAsPassenger(carId) {
   if (!requireAuth()) return;
-  const car = carsList.find(c => c.id === carId);
+  const car = carsList.find(c => String(c.id) === String(carId));
   if (!car) return;
 
   if (!Array.isArray(car.passengers)) car.passengers = [];
@@ -5844,22 +5902,29 @@ function joinCarAsPassenger(carId) {
   });
 
   currentUser.travelMode = "passenger";
+  expandedCarIds.add(String(car.id));
   saveState();
   renderAll();
-  openCarDetailModal(car.id);
+  const modalEl = document.getElementById("modalCarDetail");
+  if (modalEl && !modalEl.classList.contains("hidden")) {
+    openCarDetailModal(car.id);
+  }
   showToast(`Te sumaste al auto de ${car.driver}`);
 }
 
 function leaveCar(carId) {
   if (!currentUser) return;
-  const car = carsList.find(c => c.id === carId);
+  const car = carsList.find(c => String(c.id) === String(carId));
   if (car && Array.isArray(car.passengers)) {
     car.passengers = car.passengers.filter(p => p.email && p.email.toLowerCase() !== currentUser.email.toLowerCase());
   }
   currentUser.travelMode = null;
   saveState();
   renderAll();
-  openCarDetailModal(carId);
+  const modalEl = document.getElementById("modalCarDetail");
+  if (modalEl && !modalEl.classList.contains("hidden")) {
+    openCarDetailModal(carId);
+  }
   showToast("Te has bajado del auto");
 }
 
