@@ -116,6 +116,17 @@ test("TitlesEngine: catalog has >= 90 unique titles across 8 branches with 5 epi
   for (const lt of libreTitles) {
     assert.ok(idleUnlockedIds.has(lt.id), `Free-choice title must be unlocked by default: ${lt.id}`);
   }
+
+  // Expansión de Épicos (100% por mérito en las 7 ramas)
+  const epicTitles = catalog.filter((t) => t.rarity === "épico");
+  assert.ok(epicTitles.length >= 35, `Expected >= 35 epic titles, got ${epicTitles.length}`);
+  const epicBranches = new Set(epicTitles.map((t) => t.branch));
+  ["org", "caravan", "food", "vibe", "finance", "democracy", "pusio"].forEach((b) => {
+    assert.ok(epicBranches.has(b), `Expected at least one epic title in branch '${b}'`);
+  });
+  for (const et of epicTitles) {
+    assert.ok(!idleUnlockedIds.has(et.id), `Epic title '${et.id}' must NOT unlock for idle user`);
+  }
 });
 
 test("TitlesEngine: verifies exact title renames and absence of banned legacy labels", () => {
