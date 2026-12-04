@@ -1,20 +1,30 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <!-- Antena lateral / orejas -->
-  <rect x="6" y="34" width="6" height="12" rx="3" fill="#008F7A"/>
-  <rect x="52" y="34" width="6" height="12" rx="3" fill="#008F7A"/>
-  <!-- Cabeza del robot -->
-  <rect x="11" y="26" width="42" height="32" rx="10" fill="#00A896" stroke="#0B3D36" stroke-width="2.5"/>
-  <!-- Visor -->
-  <rect x="17" y="33" width="30" height="14" rx="7" fill="#0B3D36"/>
-  <!-- Ojos -->
-  <circle cx="25" cy="40" r="3.6" fill="#7CFFEA"/>
-  <circle cx="39" cy="40" r="3.6" fill="#7CFFEA"/>
-  <!-- Sonrisa -->
-  <path d="M25 51 Q32 55 39 51" fill="none" stroke="#0B3D36" stroke-width="2.5" stroke-linecap="round"/>
-  <!-- Gorro navideño -->
-  <path d="M14 27 C16 12 30 5 44 9 C50 11 54 16 56 20 L48 22 C44 17 40 16 38 17 L50 27 Z" fill="#E11D48" stroke="#7F1028" stroke-width="2" stroke-linejoin="round"/>
-  <!-- Borde blanco del gorro -->
-  <rect x="10" y="23" width="44" height="8" rx="4" fill="#FFFFFF" stroke="#D4D4D8" stroke-width="1.5"/>
-  <!-- Pompón -->
-  <circle cx="56" cy="21" r="5" fill="#FFFFFF" stroke="#D4D4D8" stroke-width="1.5"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <!-- Side ears / antennas -->
+  <rect x="4" y="34" width="7" height="14" rx="3.5" fill="#008F7A" stroke="#0B3D36" stroke-width="2.2"/>
+  <rect x="53" y="34" width="7" height="14" rx="3.5" fill="#008F7A" stroke="#0B3D36" stroke-width="2.2"/>
+
+  <!-- Cute rounded robot head -->
+  <rect x="10" y="25" width="44" height="34" rx="12" fill="#00A896" stroke="#0B3D36" stroke-width="2.6"/>
+
+  <!-- Subtle top highlight on visor frame -->
+  <rect x="15.5" y="32" width="33" height="15" rx="7.5" fill="#0B3D36"/>
+
+  <!-- Glowing bright cyan eyes -->
+  <circle cx="24.5" cy="39.5" r="3.8" fill="#7CFFEA"/>
+  <circle cx="39.5" cy="39.5" r="3.8" fill="#7CFFEA"/>
+  <circle cx="25.8" cy="38.2" r="1.2" fill="#FFFFFF"/>
+  <circle cx="40.8" cy="38.2" r="1.2" fill="#FFFFFF"/>
+
+  <!-- Friendly smile -->
+  <path d="M24.5 51.5 Q32 56 39.5 51.5" stroke="#0B3D36" stroke-width="2.8" stroke-linecap="round"/>
+
+  <!-- Festive red Santa hat -->
+  <path d="M13 26 C15 11 29 4 45 8 C52 10 56 16 57 22 L49 24 C45 18 40 16 37 17 L50 26 Z" fill="#E11D48" stroke="#881337" stroke-width="2.2" stroke-linejoin="round"/>
+  <path d="M22 14 C28 10 35 10 41 12" stroke="#FB7185" stroke-width="2" stroke-linecap="round"/>
+
+  <!-- Crisp white fur trim -->
+  <rect x="9" y="21" width="46" height="8.5" rx="4.25" fill="#FFFFFF" stroke="#0B3D36" stroke-width="2"/>
+
+  <!-- White pom-pom -->
+  <circle cx="55.5" cy="21" r="5.2" fill="#FFFFFF" stroke="#0B3D36" stroke-width="2"/>
 </svg>

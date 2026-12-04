@@ -1,7 +1,7 @@
 # Checkpoint — Rediseño Minimalista Posada Chelem 2026
 
-**Última actualización:** 2026-11-29  
-**Estado actual:** **Rediseño Conceptual Claridad 5.0 completado y validado** (Itinerario Línea de Tiempo por Día y Momento + Lista Unificada Qué Llevar + Modo Edición Oculto + Firma Exclusiva de Organizador Blanco & Azul Celeste Lumínico)  
+**Última actualización:** 2026-12-03  
+**Estado actual:** **Rediseño Minimalismo 6.0 completado y validado** (Arquitectura Modular `PosadaModules.*` + UI 5 Pestañas + Motor de 54 Títulos Únicos + Estimador/Splitwise + Recomendador Qué Llevar + Concurso Pus.io Restaurado + Pie Editorial v6.0)  
 **Modo de trabajo preferido por el usuario:** Hacer todo sin consultar (confirmado en sesión 2026-11-29).
 
 ---
@@ -72,9 +72,31 @@
   - **Panel lateral con Modo Invitado vs Modo Edición (`Editar`):** Al abrir una actividad solo se muestran lectura, votos y botón `Yo lo llevo`; los controles administrativos (cambiar bloque horario, input de hora exacta `<input type="time">`, Elegir/Descartar/↑/↓/Eliminar, `$0/$+`, editar/mover/borrar insumos y agregar nuevos) permanecen ocultos hasta pulsar `Editar`. Cierre con tecla `Escape`.
   - **Firma Especial de Organizador (Blanco Puro & Azul Celeste Lumínico):** Tokens `--org-sky` (`#0284C7`), `--org-azure` (`#0EA5E9`), `--org-halo` (`#38BDF8`), `--org-cloud` (`#F0F9FF`), `--org-mist` (`#E0F2FE`) aplicados a la tarjeta de Tito en `Gente & Progreso`, leyenda de rangos (`✦ Organizador`), cápsula de sesión superior, ranking de gastos y Resumen Visual (SVG + PNG HD).
   - **Validación:** `node --check`, `py_compile`, auditoría de 26 CSS vars en `:root`, `0 backdrop-filter`, `ERR-070` intacto y `tests/test_backend_headless.py` 8/8 OK. Cache-busting `?v=20261129_05`.
+- [x] **Minimalismo 6.0 (Arquitectura Modular + 5 Pestañas + Títulos + Splitwise — 2026-12-03)**
+  - **4 Módulos Browser de Lógica Pura (`js/modules/*.js` -> `window.PosadaModules.*`, patrón UMD dual Browser + Node.js sin dependencias DOM en top-level):**
+    - `js/modules/titles_engine.js` (`TitlesEngine`, 825 líneas): Catálogo de **54 títulos únicos** distribuidos en **7 ramas** (`org` 5, `caravan` 7, `food` 10, `vibe` 10, `finance` 8, `democracy` 7, `pusio` 7) + **24 fallbacks determinísticos** (`FALLBACK_TITLES`), con niveles de rareza (`común`, `raro`, `épico`, `legendario`). Incluye los nombres exactos aprobados (`"Rey de los Juegos"`, `"Diseñador de Pus.io"`, `"Estilista de Muñequitos"`, `"Proponente de Premios"`), desbloqueo directo de `"Mente Maestra"` para el organizador (`titorvc08@gmail.com`), selector HTML seguro contra XSS y `resolveUniqueEquippedTitles()` garantizando **cero títulos equipados duplicados**.
+    - `js/modules/expenses_calculator.js` (`ExpensesCalculator`, 365 líneas): `computeBudgetEstimate()` considerando exclusivamente actividades `confirmed` + `additionals` + equipo/dinámicas en `$0 MXN` + `budgetOverrides` (respetando overrides en `0`), atribución estricta de gasto real por `linkedItemId` (separando `unlinkedRealTotal`), `computeMinimumTransfers()` (algoritmo greedy estilo Splitwise con guardas `Number.isFinite` y tolerancia near-zero `[-1, 1]`) y `formatSettlementForWhatsApp()`.
+    - `js/modules/bring_recommender.js` (`BringRecommender`, 200 líneas): `suggestItemsForMember()` que propone 1–2 insumos sin responsable (excluyendo `proposed`/`cancelled` y respetando `targetQty` parcial) ajustados al `gapMxn` personal, con fallback limpio a apoyo `$0 MXN` cuando no hay brecha monetaria o solo resta equipo.
+    - `js/modules/organize_schedule.js` (`OrganizeSchedule`, 200 líneas): `isOrganizeScheduleMode` con valor inicial `false`, habilitación de arrastrar y soltar (drag & drop) entre bloques `stage1`/`stage2`/`stage2b`/`stage3` y controles móviles (`↑`/`↓` + selector de bloque) con `event.stopPropagation()` para evitar abrir el cajón lateral al reordenar.
+  - **UI Minimalista de 5 Pestañas y CSS Depurado (`index.html` 861 líneas, `css/style.css` 4,574 líneas depuradas desde 13,873):**
+    - **Header y mini-perfil fijo:** Franja compacta con `Posada Chelem · Sáb 19 Dic 2026`, contador regresivo inline (`#cdDays`, `#cdHours`, `#cdMins`, `#cdSecs`) y tarjeta `#headerMiniProfile` con avatar Bottts dentro de anillo de Escala Épica, título equipado único y barra de progreso (`#headerMiniProgressFill`), además de botón hermano `#btnHeaderEditRobot` (sin botones anidados).
+    - **5 pestañas principales (`#quickNavBar`):** `1. Decidir` (`#paneDecide`), `2. Llevar` (`#paneBring`), `3. Gastos` (`#paneExpenses`), `4. Coches` (`#paneCars`) y `5. Grupo & Pus.io` (`#paneGroup`).
+    - **Separación estricta de identidades:** `"Tu muñequito"` (`#crewAvatarBoard` + `#modalMemberQuickSummary`) separado del `"Concurso de Pus.io"` (`#pusioContestSection` restaurado con podio Top 3 `#contestPodium`, `selectPusioForCustomization()`, `submitCurrentPusioToContest()`, `#contestSubmissionsGrid` y `#contestRewardChips`).
+    - **Pie de página editorial minimalista (`<footer class="site-footer-credit">`):** Visible en las 5 pestañas con `Posada Chelem 2026 · v6.0` y enlace externo `Roberto Vargas — Agentic AI Engineer` -> `https://titorvc.github.io/` (sin referencias a `radar.html` ni `job-hunter`). Cache-busting `?v=20261203_01`.
+    - **Cumplimiento `ERR-069`:** `0` ocurrencias de `backdrop-filter`, `67` tokens declarados en `:root` (`57` usados, `0` indefinidos), breakpoints estrictamente unificados en `1024px` y `640px` (más `@media (prefers-reduced-motion: reduce)`), grids `minmax(min(100%, ...), 1fr)` sin desborde horizontal a `390px`, objetivos táctiles `>= 44px` y 4 paletas sólidas de alto contraste por momento del día (`--moment-tarde-*`, `--moment-noche-*`, `--moment-trasnoche-*`, `--moment-manana-*`).
+  - **Cableado en `js/app.js` (9,960 líneas), Retrocompatibilidad y Guardrails:**
+    - Retrocompatibilidad con Supabase `posada_sync` (`global_state.data`) preservando cargas previas y sumando `budgetOverrides` (persistido en `localStorage` `posada_budget_overrides_v1` y sincronizado en la nube), `linkedItemId` opcional en `expensesList` y `member.customTitle`.
+    - Integridad de Google OAuth permanente (`ERR-070`): líneas `1–989` (incluyendo bloques `374–387` y `596–989`, `FINAL_GOOGLE_AUTH_EPOCH`, `posada_auth_vault_v1`, `isExplicitUserSignOut`) intactas (primer hunk de diff en línea `1091`), y `#modalAuth` (`index.html` líneas `499–563`) conservado sin cambios.
+  - **Resultados de Verificación (Gate 1 + Gate 2):**
+    - `node --check` en los 4 `js/modules/*.js`, `js/app.js` y `tests/test_modules_headless.js`: **PASS** (código de salida `0`, 6/6 archivos).
+    - `grep -c "backdrop-filter" css/style.css`: **`0`** (código de salida `1`).
+    - Auditoría `ERR-070` OAuth (`js/app.js` `1–989` y `#modalAuth`) + auditoría de pie editorial, tokens `:root` (`67` declarados / `0` indefinidos) y `@media` (`1024px`/`640px`): **PASS**.
+    - `python3 tests/test_backend_headless.py`: **8/8 PASS** (`Ran 8 tests in 0.182s — OK`).
+    - `node tests/test_modules_headless.js`: **23/23 PASS** (`0` fallos, validado en 2 ejecuciones consecutivas).
+    - Revisores Cold-Start de Gate 2 (Shard 1 y Shard 2) + Challenger Empírico (VM DOM headless + casos borde): **PASS**.
 
 ---
 
 ## Cómo Retomar en la Siguiente Sesión
 
-Indica: *"Retomemos el rediseño de Posada Chelem desde el Paso 2 leyendo `REDESIGN_CHECKPOINT.md`."*
+El rediseño **Minimalismo 6.0** está completado y validado (`tests/test_backend_headless.py` 8/8 OK, `tests/test_modules_headless.js` 23/23 OK). Para futuras mejoras, indica: *"Revisemos `REDESIGN_CHECKPOINT.md` antes de continuar."*

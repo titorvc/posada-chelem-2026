@@ -988,6 +988,249 @@ function setSavedSessionEmail(email) {
   } catch (e) {}
 }
 
+// Expansión v6.2 de CATALOG_KEYS y wrapper de fondos SVG (estrictamente en líneas >= 991)
+if (typeof CATALOG_KEYS === "object" && typeof window !== "undefined") {
+  const mergePartKeys = (part, keysList) => {
+    if (!Array.isArray(keysList)) return;
+    if (!Array.isArray(CATALOG_KEYS[part])) CATALOG_KEYS[part] = [];
+    const hadNone = CATALOG_KEYS[part].includes("none");
+    keysList.forEach(k => {
+      if (k && !CATALOG_KEYS[part].includes(k)) {
+        CATALOG_KEYS[part].push(k);
+      }
+    });
+    if (hadNone && !CATALOG_KEYS[part].includes("none")) {
+      CATALOG_KEYS[part].push("none");
+    }
+  };
+
+  if (window.BOTTTS_EXTRA_KEYS) {
+    Object.keys(window.BOTTTS_EXTRA_KEYS).forEach(part => {
+      mergePartKeys(part, window.BOTTTS_EXTRA_KEYS[part]);
+    });
+  }
+  if (window.BOTTTS_LIBRARY) {
+    Object.keys(window.BOTTTS_LIBRARY).forEach(part => {
+      const groupObj = window.BOTTTS_LIBRARY[part];
+      if (groupObj && typeof groupObj === "object") {
+        mergePartKeys(part, Object.keys(groupObj));
+      }
+    });
+  }
+}
+
+if (typeof renderRobotSVG === "function") {
+  const _baseRenderRobotSVG = renderRobotSVG;
+  renderRobotSVG = function (robotCfg, overridePart = null, overrideShape = null, noBackground = false) {
+    const svg = _baseRenderRobotSVG(robotCfg, overridePart, overrideShape, noBackground);
+    if (noBackground) return svg;
+    const lib = typeof window !== "undefined" ? window.BOTTTS_LIBRARY : null;
+    if (!lib || !lib.bg) return svg;
+
+    const r = ensureRobotParts(JSON.parse(JSON.stringify(robotCfg || createBotConfig(200, 0, 0, 0, 0, 0))));
+    const effectiveBgShape = (overridePart === "bg" && overrideShape !== null)
+      ? overrideShape
+      : (r.bg && r.bg.shape);
+    if (!effectiveBgShape || !lib.bg[effectiveBgShape]) return svg;
+
+    const uid = "bgx" + (uidCounter++);
+    const bgPri = hslStr(r.bg.pri);
+    const bgSec = hslStr(r.bg.sec);
+    const customBg = lib.bg[effectiveBgShape]
+      .replace(/\{\{UID\}\}/g, uid)
+      .replace(/\{\{PRI\}\}/g, bgPri)
+      .replace(/\{\{SEC\}\}/g, bgSec);
+
+    const fallbackRect = `<rect width="180" height="180" fill="${bgPri}"/>`;
+    if (svg.includes(fallbackRect)) {
+      return svg.replace(fallbackRect, customBg);
+    }
+    return svg.replace(
+      `<svg viewBox="0 0 180 180" fill="none" xmlns="http://www.w3.org/2000/svg">`,
+      `<svg viewBox="0 0 180 180" fill="none" xmlns="http://www.w3.org/2000/svg">${customBg}`
+    );
+  };
+}
+
+function triggerReactiveButton(elOrSelector, variant = "pop") {
+  if (typeof document === "undefined" || !elOrSelector) return;
+  const nodes = typeof elOrSelector === "string"
+    ? Array.from(document.querySelectorAll(elOrSelector))
+    : [elOrSelector];
+  const cls = variant === "pulse" ? "is-reactive-pulse" : "is-reactive-pop";
+  nodes.forEach(node => {
+    if (!node || !node.classList) return;
+    node.classList.remove("is-reactive-pop", "is-reactive-pulse");
+    void node.offsetWidth;
+    node.classList.add(cls);
+    setTimeout(() => {
+      if (node && node.classList) node.classList.remove(cls);
+    }, 460);
+  });
+}
+
+function sanitizeActivityVotes(collab) {
+  if (!collab || typeof collab !== "object") return false;
+  const pool = (Array.isArray(attendeesList) && attendeesList.length > 0)
+    ? attendeesList
+    : (typeof DEFAULT_ATTENDEES !== "undefined" ? DEFAULT_ATTENDEES : []);
+  const byEmail = new Map();
+  const byName = new Map();
+  pool.forEach(u => {
+    if (!u || !u.email) return;
+    const em = String(u.email).trim().toLowerCase();
+    if (!em || (typeof isExcludedPerson === "function" && isExcludedPerson(em, u.name))) return;
+    byEmail.set(em, em);
+    if (u.name) {
+      const nm = String(u.name).trim().toLowerCase();
+      if (nm && !byName.has(nm)) byName.set(nm, em);
+    }
+  });
+
+  const resolveVoter = (raw) => {
+    const val = String(raw || "").trim().toLowerCase();
+    if (!val) return null;
+    if (byEmail.has(val)) return byEmail.get(val);
+    if (byName.has(val)) return byName.get(val);
+    return null;
+  };
+
+  let changed = false;
+  const dedupList = (arr, blockedSet = null) => {
+    if (!Array.isArray(arr)) return { next: [], modified: Boolean(arr !== undefined) };
+    const seen = new Set();
+    const next = [];
+    arr.forEach(raw => {
+      const resolved = resolveVoter(raw);
+      if (!resolved || seen.has(resolved) || (blockedSet && blockedSet.has(resolved))) return;
+      seen.add(resolved);
+      next.push(resolved);
+    });
+    const modified = next.length !== arr.length || next.some((v, i) => v !== arr[i]);
+    return { next, modified };
+  };
+
+  const upRes = dedupList(Array.isArray(collab.votes) ? collab.votes : []);
+  if (!Array.isArray(collab.votes) || upRes.modified) {
+    collab.votes = upRes.next;
+    changed = true;
+  }
+
+  const upSet = new Set(collab.votes);
+  if (Array.isArray(collab.downvotes)) {
+    const downRes = dedupList(collab.downvotes, upSet);
+    if (downRes.modified) {
+      collab.downvotes = downRes.next;
+      changed = true;
+    }
+  }
+
+  if (Array.isArray(collab.reels)) {
+    collab.reels.forEach(rl => {
+      if (!rl) return;
+      const rRes = dedupList(Array.isArray(rl.votes) ? rl.votes : []);
+      if (!Array.isArray(rl.votes) || rRes.modified) {
+        rl.votes = rRes.next;
+        changed = true;
+      }
+    });
+  }
+
+  if (Array.isArray(collab.boardGames)) {
+    collab.boardGames.forEach(bg => {
+      if (!bg) return;
+      const gRes = dedupList(Array.isArray(bg.votes) ? bg.votes : []);
+      if (!Array.isArray(bg.votes) || gRes.modified) {
+        bg.votes = gRes.next;
+        changed = true;
+      }
+    });
+  }
+
+  return changed;
+}
+
+function sanitizeAllCollaborationsVotes() {
+  if (!Array.isArray(collaborations)) return false;
+  let changed = false;
+  collaborations.forEach(c => {
+    if (sanitizeActivityVotes(c)) changed = true;
+  });
+  if (changed) {
+    try { localStorage.setItem("posada_collabs_v10", JSON.stringify(collaborations)); } catch (e) {}
+  }
+  return changed;
+}
+
+const unlockedTitleBaselineByEmail = {};
+
+function evaluateCurrentUserUnlockedTitles(user = currentUser) {
+  if (!user || !user.email) return [];
+  const te = typeof window !== "undefined" && window.PosadaModules && window.PosadaModules.TitlesEngine;
+  if (!te || typeof te.evaluateUnlockedTitles !== "function") return [];
+  const ctx = typeof getTitlesEngineContext === "function" ? getTitlesEngineContext() : {
+    attendees: attendeesList,
+    cars: carsList,
+    collaborations,
+    additionals: additionalsList,
+    expenses: expensesList,
+    pusioContest,
+    organizerEmail: "titorvc08@gmail.com",
+    hostEmail: "reyvelljk87@gmail.com"
+  };
+  const res = te.evaluateUnlockedTitles(user, ctx);
+  return Array.isArray(res && res.unlocked) ? res.unlocked : [];
+}
+
+function seedUnlockedTitlesBaseline(user = currentUser) {
+  if (!user || !user.email) return;
+  const em = String(user.email).trim().toLowerCase();
+  const list = evaluateCurrentUserUnlockedTitles(user);
+  unlockedTitleBaselineByEmail[em] = new Set(list.map(t => t.id));
+}
+
+function showAchievementUnlockToast(titleObj) {
+  if (typeof document === "undefined" || !titleObj) return;
+  const root = document.getElementById("achievementToastRoot");
+  if (!root) return;
+
+  const toast = document.createElement("div");
+  toast.className = "achievement-toast";
+  toast.setAttribute("role", "status");
+  const safeId = String(titleObj.id || "").replace(/\\/g, "\\\\").replace(/'/g, "\\'");
+  toast.innerHTML = `
+    <span class="achievement-toast-text">Nuevo t&iacute;tulo desbloqueado: <strong>${escapeHtmlSafe(titleObj.label)}</strong></span>
+    <button type="button" class="achievement-toast-btn" onclick="setUserCustomTitle('${safeId}'); this.closest('.achievement-toast')?.remove();">Equipar</button>
+    <button type="button" class="achievement-toast-close" aria-label="Cerrar" onclick="this.closest('.achievement-toast')?.remove();">&times;</button>
+  `;
+  root.appendChild(toast);
+  setTimeout(() => {
+    if (toast && toast.parentNode) toast.remove();
+  }, 4000);
+}
+
+function checkAndNotifyNewAchievements() {
+  if (!currentUser || !currentUser.email) return;
+  const em = String(currentUser.email).trim().toLowerCase();
+  const unlocked = evaluateCurrentUserUnlockedTitles(currentUser);
+  if (unlocked.length === 0) return;
+
+  const prev = unlockedTitleBaselineByEmail[em];
+  if (!prev) {
+    unlockedTitleBaselineByEmail[em] = new Set(unlocked.map(t => t.id));
+    return;
+  }
+
+  const newlyUnlocked = unlocked.filter(t => !prev.has(t.id));
+  unlocked.forEach(t => prev.add(t.id));
+
+  if (newlyUnlocked.length > 0) {
+    const rank = { "mítico": 4, "mitico": 4, "épico": 3, "epico": 3, "especial": 2, "base": 1 };
+    const top = [...newlyUnlocked].sort((a, b) => (rank[b.rarity] || 0) - (rank[a.rarity] || 0))[0];
+    showAchievementUnlockToast(top);
+  }
+}
+
 // Perfiles redundantes eliminados (conservando Otis, Alpaquiña y Shalom)
 const REMOVED_ATTENDEE_IDS = new Set([8, 11, 13, 1795019785482]);
 const REMOVED_ATTENDEE_EMAILS = new Set([
@@ -1089,6 +1332,38 @@ function stripAdditionalsFromCollabs() {
   return changed;
 }
 
+let budgetOverrides = {};
+
+function getBudgetOverrideStorage() {
+  try {
+    const raw = localStorage.getItem("posada_budget_overrides_v1");
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {};
+  } catch (e) {
+    return {};
+  }
+}
+
+function getEffectiveItemCostMXN(sourceType, collabIdOrNull, itemOrName) {
+  if (!itemOrName) return 0;
+  if (isNonEdibleItem(itemOrName)) return 0;
+  const calc = window.PosadaModules && window.PosadaModules.ExpensesCalculator;
+  const itemId = typeof itemOrName === "object" ? itemOrName.id : null;
+  if (calc && typeof calc.getItemOverrideKey === "function" && itemId !== undefined && itemId !== null) {
+    const key = calc.getItemOverrideKey(sourceType, collabIdOrNull, itemId);
+    if (budgetOverrides && Object.prototype.hasOwnProperty.call(budgetOverrides, key)) {
+      const ov = Number(budgetOverrides[key]);
+      if (Number.isFinite(ov) && ov >= 0) return Math.round(ov);
+    }
+    if (budgetOverrides && Object.prototype.hasOwnProperty.call(budgetOverrides, itemId)) {
+      const ovRaw = Number(budgetOverrides[itemId]);
+      if (Number.isFinite(ovRaw) && ovRaw >= 0) return Math.round(ovRaw);
+    }
+  }
+  return estimateTotalCostMXNFor13(itemOrName);
+}
+
 async function syncFetchFromCloud() {
   const fetchStartedAt = Date.now();
   try {
@@ -1152,6 +1427,13 @@ async function syncFetchFromCloud() {
         localStorage.setItem("posada_pusio_contest_v10", JSON.stringify(pusioContest));
       }
 
+      if (cloud.budgetOverrides && typeof cloud.budgetOverrides === "object" && !Array.isArray(cloud.budgetOverrides)) {
+        budgetOverrides = cloud.budgetOverrides;
+        try {
+          localStorage.setItem("posada_budget_overrides_v1", JSON.stringify(budgetOverrides));
+        } catch (e) {}
+      }
+
       // Re-vincular sesión activa del usuario local (prioridad: Supabase Auth UUID -> correo guardado)
       if (supabaseAuthUser && supabaseAuthUser.id) {
         const byAuthId = attendeesList.find(u => u.authUserId === supabaseAuthUser.id);
@@ -1178,6 +1460,9 @@ async function syncFetchFromCloud() {
       if (typeof ensureCuratedActivities === "function" && ensureCuratedActivities()) {
         needsCloudCleanup = true;
       }
+      if (sanitizeAllCollaborationsVotes()) {
+        needsCloudCleanup = true;
+      }
       if (typeof removeExcludedAttendees === "function" && removeExcludedAttendees()) {
         needsCloudCleanup = true;
       }
@@ -1194,6 +1479,7 @@ async function syncFetchFromCloud() {
         try { localStorage.setItem("posada_reset_epoch_v1", appliedResetEpoch); } catch (e) {}
       }
 
+      seedUnlockedTitlesBaseline(currentUser);
       renderAll();
       if (needsCloudCleanup) {
         syncPushToCloud(true);
@@ -1281,22 +1567,18 @@ function removeExcludedAttendees() {
 function ensureUniqueAuraColors() {
   if (!Array.isArray(attendeesList) || attendeesList.length === 0) return false;
   let changed = false;
-  const used = new Set();
+  const resolvedMap = typeof resolveUniqueMemberAuraColors === "function"
+    ? resolveUniqueMemberAuraColors(attendeesList)
+    : {};
 
-  // Primero respetar el color del Organizador (Dorado Brillante por defecto o su HEX elegido)
-  const sorted = [...attendeesList].sort((a, b) => (isOrganizerEmail(b.email) ? 1 : 0) - (isOrganizerEmail(a.email) ? 1 : 0));
-
-  sorted.forEach(u => {
-    const cur = u.auraColor ? String(u.auraColor).toUpperCase() : "";
-    const isValid = /^#[0-9A-F]{6}$/.test(cur);
-    if (isValid && !used.has(cur)) {
-      used.add(cur);
-      return;
-    }
-    const nextColor = USER_AURA_PALETTE.find(c => !used.has(c.hex.toUpperCase()));
-    if (nextColor) {
-      u.auraColor = nextColor.hex.toUpperCase();
-      used.add(u.auraColor);
+  attendeesList.forEach((u, idx) => {
+    if (!u || isOrganizerEmail(u.email)) return; // Nunca sobrescribir el color del organizador
+    const key = u.email ? String(u.email).trim().toLowerCase() : `__idx_${u.id ?? idx}`;
+    const targetHex = resolvedMap[key];
+    if (!targetHex) return;
+    const cur = u.auraColor ? String(u.auraColor).trim().toUpperCase() : "";
+    if (cur !== targetHex) {
+      u.auraColor = targetHex;
       changed = true;
     }
   });
@@ -1365,6 +1647,7 @@ async function flushCloudPushNow(isUnload = false) {
         expenses: expensesList,
         pusioRobot: pusioRobot,
         pusioContest: pusioContest,
+        budgetOverrides: budgetOverrides || {},
         resetEpoch: appliedResetEpoch || CLEAN_RESET_EPOCH,
         lastUpdated: Date.now()
       }
@@ -1488,6 +1771,8 @@ function loadState() {
     }
   }
 
+  budgetOverrides = getBudgetOverrideStorage();
+
   stripAdditionalsFromCollabs();
   sanitizeAttendeeNames();
   ensureReyvellCar();
@@ -1496,6 +1781,8 @@ function loadState() {
   if (typeof ensureCuratedActivities === "function") {
     ensureCuratedActivities();
   }
+  sanitizeAllCollaborationsVotes();
+  seedUnlockedTitlesBaseline(currentUser);
 
   // Cargar estado actualizado desde la nube Supabase de inmediato
   syncFetchFromCloud();
@@ -1515,7 +1802,11 @@ function saveState(immediateCloud = false) {
     localStorage.setItem("posada_pusio_robot_v10", JSON.stringify(pusioRobot));
   }
   localStorage.setItem("posada_pusio_contest_v10", JSON.stringify(pusioContest));
+  try {
+    localStorage.setItem("posada_budget_overrides_v1", JSON.stringify(budgetOverrides || {}));
+  } catch (e) {}
 
+  checkAndNotifyNewAchievements();
   // Sincronizar hacia Supabase (inmediato en login o debounce corto con keepalive)
   syncPushToCloud(immediateCloud);
 }
@@ -1531,18 +1822,19 @@ function switchTab(tabId) {
 
 // ----------------- Renderizado General ----------------- //
 function renderAll() {
-  renderSessionHeader();
+  renderHeaderMiniProfile();
   renderMySummary();
-  renderSummaryPanel();
+  renderCrewAvatarBoard();
+  renderCarsSection();
+  renderContestSubmissions();
+  renderContestRewards();
   renderPusioMascot();
   renderDynamicSparks();
   renderInlineRecentPlan();
   renderEquityBoard();
-  renderAgendaBoards();
+  renderDecideBoard();
   renderAdditionalsSection();
-  if (typeof renderUnifiedBringList === "function") {
-    renderUnifiedBringList();
-  }
+  renderBringTab();
   renderDynamicTimeline();
   renderExpensesSection();
   if (typeof renderVisualSummarySection === "function") {
@@ -1560,40 +1852,26 @@ function setActiveQuickNavTarget(targetId) {
 }
 
 function initQuickNavScrollSpy() {
-  if (typeof IntersectionObserver === "undefined") return;
-  const targets = [
-    "peopleProgressSection",
-    "caravanSection",
-    "activitiesSection",
-    "expensesSection",
-    "visualSummarySection"
-  ];
-  const observer = new IntersectionObserver((entries) => {
-    entries.forEach(entry => {
-      if (entry.isIntersecting && entry.target && entry.target.id) {
-        setActiveQuickNavTarget(entry.target.id);
-      }
-    });
-  }, {
-    rootMargin: "-130px 0px -58% 0px",
-    threshold: 0.05
-  });
-
-  targets.forEach(id => {
-    const el = document.getElementById(id);
-    if (el) observer.observe(el);
-  });
+  // No-op: reemplazado por navegación directa de 6 pestañas
 }
 
 function jumpToSection(elementId) {
-  if (elementId === "peopleProgressSection" || elementId === "caravanSection") {
-    setActiveMainTab("tab-people");
-  } else if (elementId === "expensesSection") {
-    setActiveMainTab("tab-expenses");
-  } else if (elementId === "visualSummarySection") {
+  if (elementId === "visualSummarySection") {
     setActiveMainTab("tab-summary");
-  } else if (elementId === "activitiesSection" || elementId === "additionalsSection" || elementId === "plansIntroAnchor") {
-    setActiveMainTab("tab-plan");
+  } else if (elementId === "caravanSection" || elementId === "summaryCarsGrid") {
+    setActiveMainTab("tab-cars");
+  } else if (elementId === "expensesSection" || elementId === "budgetEstimatorCard") {
+    setActiveMainTab("tab-expenses");
+  } else if (elementId === "activitiesSection" || elementId === "plansIntroAnchor" || elementId === "chronologicalBoardRoot") {
+    setActiveMainTab("tab-decide");
+  } else if (elementId === "additionalsSection" || elementId === "unifiedBringList") {
+    setActiveMainTab("tab-bring");
+  } else if (
+    elementId === "peopleProgressSection" ||
+    elementId === "crewAvatarBoard" ||
+    elementId === "pusioContestSection"
+  ) {
+    setActiveMainTab("tab-group");
   }
   const el = document.getElementById(elementId);
   if (!el) return;
@@ -1655,39 +1933,77 @@ function focusPusioWithPrompt(prefix = "") {
 }
 
 function jumpToPlanFromTimeline(collabId) {
+  setActiveMainTab("tab-decide");
   if (agendaBoardView !== "all") {
     setAgendaBoardView("all");
   }
   expandedPlanIds.add(collabId);
-  renderAgendaBoards();
+  renderDecideBoard();
   const el = document.getElementById(`planCard_${collabId}`);
-  if (!el) return;
-  el.scrollIntoView({ behavior: "smooth", block: "center" });
-  el.classList.remove("plan-card-flash");
-  void el.offsetWidth;
-  el.classList.add("plan-card-flash");
-  setTimeout(() => el.classList.remove("plan-card-flash"), 1400);
+  if (el) {
+    el.scrollIntoView({ behavior: "smooth", block: "center" });
+    el.classList.remove("plan-card-flash");
+    void el.offsetWidth;
+    el.classList.add("plan-card-flash");
+    setTimeout(() => el.classList.remove("plan-card-flash"), 1400);
+    return;
+  }
+  if (typeof openPlanDetailDrawer === "function") {
+    openPlanDetailDrawer(collabId);
+  }
 }
 
 function renderQuickNavBar() {
-  const attEl = document.getElementById("qnAttendCount");
-  const carsEl = document.getElementById("qnCarsCount");
-  const eqEl = document.getElementById("qnEquityPct");
-  const plansEl = document.getElementById("qnPlansCount");
+  const summaryPctEl = document.getElementById("qnSummaryPct");
+  const decideEl = document.getElementById("qnDecideCount") || document.getElementById("qnPlansCount");
+  const bringEl = document.getElementById("bringMissingBadge");
   const expEl = document.getElementById("qnExpensesTotal");
+  const carsEl = document.getElementById("qnCarsCount");
+  const attEl = document.getElementById("qnAttendCount");
+  const eqEl = document.getElementById("qnEquityPct");
 
   const fin = computePosadaFinanceAndTiers();
   const totalAtt = (attendeesList || []).length || 13;
   const confirmedAtt = (attendeesList || []).filter(u => u.attendance === "confirmed").length;
   if (attEl) attEl.textContent = `${confirmedAtt}/${totalAtt}`;
 
-  const totalCarSeats = (carsList || []).reduce((acc, c) => acc + (Number(c.seats) || 0) + 1, 0);
-  if (carsEl) carsEl.textContent = `${totalCarSeats}/${totalAtt}`;
+  let totalCarCapacity = 0;
+  let takenCarSeats = 0;
+  (carsList || []).forEach(c => {
+    const s = Number(c.seats) || 3;
+    const p = Array.isArray(c.passengers) ? c.passengers.length : 0;
+    totalCarCapacity += (s + 1);
+    takenCarSeats += (p + 1);
+  });
+  const freeCarSeats = Math.max(0, totalCarCapacity - takenCarSeats);
+  if (carsEl) carsEl.textContent = `${freeCarSeats} disp. · ${takenCarSeats} ocup.`;
 
-  if (plansEl) plansEl.textContent = String((collaborations || []).length);
+  const activeCollabsCount = (collaborations || []).filter(c => c && c.decisionStatus !== "cancelled").length;
+  if (decideEl) decideEl.textContent = String(activeCollabsCount);
 
-  const totalSpend = fin.hasRealExpenses ? fin.totalCommunityReal : fin.totalEstimatedConsumables;
+  const missingSlotsTotal = Math.max(0, (fin.totalSlots || 0) - (fin.filledSlots || 0));
+  if (bringEl) {
+    bringEl.textContent = String(missingSlotsTotal);
+    bringEl.classList.toggle("is-done", missingSlotsTotal === 0);
+  }
+
+  let estTotal = fin.totalEstimatedConsumables;
+  const calc = window.PosadaModules && window.PosadaModules.ExpensesCalculator;
+  if (calc && typeof calc.computeBudgetEstimate === "function") {
+    const estRes = calc.computeBudgetEstimate({
+      collabs: collaborations,
+      additionals: additionalsList,
+      activeCount: fin.activeCount,
+      budgetOverrides,
+      expenses: expensesList,
+      isNonEdibleFn: isNonEdibleItem,
+      estimateCostFn: estimateTotalCostMXNFor13
+    });
+    estTotal = estRes.estimatedTotal;
+  }
+  const totalSpend = fin.hasRealExpenses ? fin.totalCommunityReal : estTotal;
   if (expEl) expEl.textContent = `$${totalSpend}`;
+  if (summaryPctEl) summaryPctEl.textContent = `${fin.progressPct}%`;
   if (eqEl) eqEl.textContent = `${fin.progressPct}%`;
 }
 
@@ -1709,7 +2025,7 @@ function renderMySummary() {
             <span class="my-summary-eyebrow">Paso 1: Identifícate en la Posada</span>
             <h3 class="my-summary-title">Verifica tu asistencia y dale estilo a tu personaje</h3>
             <p class="my-summary-desc">
-              Todos los muñequitos empiezan apagados en gris. Inicia sesión con tu correo para encender tu robot en azul (visto), confirmar si irás a Chelem y desbloquear tus propuestas.
+              Todos los robots empiezan apagados en gris. Inicia sesión con tu correo para encender tu robot en azul (visto), confirmar si irás a Chelem y desbloquear tus propuestas.
             </p>
             <div class="my-summary-guest-actions">
               <button type="button" class="btn btn-pusio" onclick="closeModal('modalUserSummary'); openModal('modalAuth')">
@@ -1761,10 +2077,10 @@ function renderMySummary() {
     let myTotalEstCost = 0;
 
     collaborations.forEach(c => {
-      if (c.decisionStatus === "cancelled") return;
+      if ((c.decisionStatus || "confirmed") !== "confirmed") return;
       (c.items || []).forEach(it => {
         const claimers = getItemClaimers(it);
-        const itemCost = estimateTotalCostMXNFor13(it);
+        const itemCost = getEffectiveItemCostMXN("collab", c.id, it);
         totalPosadaEstCost += itemCost;
         const isMine = claimers.some(cl => (cl.email || "").toLowerCase() === currentUser.email.toLowerCase());
         if (isMine) {
@@ -1791,7 +2107,7 @@ function renderMySummary() {
     let myAdditionalItems = [];
     (additionalsList || []).forEach(addItem => {
       const claimers = getItemClaimers(addItem);
-      const itemCost = estimateTotalCostMXNFor13(addItem);
+      const itemCost = getEffectiveItemCostMXN("add", null, addItem);
       totalPosadaEstCost += itemCost;
       const isMine = claimers.some(cl => (cl.email || "").toLowerCase() === currentUser.email.toLowerCase());
       if (isMine) {
@@ -1835,9 +2151,13 @@ function renderMySummary() {
     const myFin = computePosadaFinanceAndTiers();
     const myMember = (myFin.members || []).find(m => (m.user.email || "").toLowerCase() === currentUser.email.toLowerCase()) || null;
     const isOrg = isOrganizerEmail(currentUser.email);
+    const te = window.PosadaModules && window.PosadaModules.TitlesEngine;
     const myBadges = (myMember && Array.isArray(myMember.specialtyBadges)) ? myMember.specialtyBadges : [];
     const myBadgesHtml = myBadges.length > 0
-      ? `<div class="subm-badges-row">${myBadges.map(b => `<span class="specialty-badge is-sp-${b.key}">${b.label}</span>`).join("")}</div>`
+      ? myBadges.map(b => {
+          const rSlug = (te && typeof te.getRaritySlug === "function") ? te.getRaritySlug(b.rarity || "base") : "base";
+          return `<span class="specialty-badge rarity-${rSlug} is-sp-${escapeHtmlSafe(b.key)}">${escapeHtmlSafe(b.label)}</span>`;
+        }).join("")
       : "";
     const eqLabel = myMember ? myMember.tierLabel : statusBadgeLabel;
 
@@ -1865,10 +2185,10 @@ function renderMySummary() {
             ${allMyRows.map(r => `
               <div class="subm-flat-row">
                 <div class="subm-flat-left">
-                  <span class="subm-flat-title">${r.title}</span>
-                  ${r.sub ? `<span class="subm-flat-sub">${r.sub}</span>` : ""}
+                  <span class="subm-flat-title">${escapeHtmlSafe(r.title)}</span>
+                  ${r.sub ? `<span class="subm-flat-sub">${escapeHtmlSafe(r.sub)}</span>` : ""}
                 </div>
-                <span class="subm-flat-right ${r.costText === "Sin costo" ? "is-free" : ""}">${r.costText}</span>
+                <span class="subm-flat-right ${r.costText === "Sin costo" ? "is-free" : ""}">${escapeHtmlSafe(r.costText)}</span>
               </div>
             `).join("")}
           </div>
@@ -1877,13 +2197,14 @@ function renderMySummary() {
       : `
         <div class="subm-empty">
           <span>Aún no apartas nada.</span>
-          <button type="button" class="subm-inline-link" onclick="closeModal('modalUserSummary'); setActiveMainTab('tab-plan'); setPlanSubView('bring'); setBringFilter('missing');">Ver qué falta &rarr;</button>
+          <button type="button" class="subm-inline-link" onclick="closeModal('modalUserSummary'); setActiveMainTab('tab-bring'); setBringFilter('missing');">Ver qué falta &rarr;</button>
         </div>
       `;
 
     const aura = (myMember && myMember.aura) || getUserAuraColor(currentUser);
     const pct = myMember ? (myMember.balancePct || 0) : 0;
     const intensity = Number((pct / 100).toFixed(2));
+    const breakdownHtml = typeof buildScoreBreakdownHtml === "function" ? buildScoreBreakdownHtml(myMember) : "";
 
     return `
       <div class="subm-clean-shell">
@@ -1892,29 +2213,31 @@ function renderMySummary() {
             ${buildAuraRingAvatarHtml(currentUser, pct, aura.hex, `onclick="closeModal('modalUserSummary'); selectUserForCustomization(${currentUser.id})" title="Editar personaje"`)}
             <div class="subm-identity">
               <div class="subm-name-row">
-                <h3 class="subm-name">${currentUser.name}</h3>
-                <span class="subm-pct-pill" style="color:${aura.hex};">${pct}%</span>
+                <h3 class="subm-name">${escapeHtmlSafe(currentUser.name)}</h3>
+                <span class="subm-pct-pill" style="color:${aura.textHex || aura.hex};">${pct} pts</span>
               </div>
               <div class="subm-badges-row">
-                ${myBadges.map(b => `<span class="specialty-badge is-sp-${b.key}">${b.label}</span>`).join("")}
-                <span class="subm-status-tag ${myMember && myMember.isBalanced ? "is-balanced" : ""}">${eqLabel}</span>
+                ${myBadgesHtml}
+                <span class="subm-status-tag ${myMember && myMember.isBalanced ? "is-balanced" : ""}">${escapeHtmlSafe(eqLabel)}</span>
               </div>
             </div>
           </div>
-          ${buildAuraColorPickerHtml(aura.hex)}
-          ${buildCustomTitlePickerHtml(currentUser, myMember, "summary")}
+          ${buildAuraColorPickerHtml(aura.hex, currentUser.email)}
+          ${buildCustomTitlePickerHtml(currentUser, myMember, "summary", myFin)}
         </div>
 
         <div class="subm-facts-grid">
           <div class="subm-fact-cell">
             <span class="subm-fact-label">Transporte</span>
-            <strong class="subm-fact-val">${transportSummary}</strong>
+            <strong class="subm-fact-val">${escapeHtmlSafe(transportSummary)}</strong>
           </div>
           <div class="subm-fact-cell">
             <span class="subm-fact-label">Estimado</span>
             <strong class="subm-fact-val">${myTotalEstCost > 0 ? `~$${myTotalEstCost} MXN` : "$0 MXN"}</strong>
           </div>
         </div>
+
+        ${breakdownHtml}
 
         ${myItemsListHtml}
 
@@ -1929,8 +2252,7 @@ function renderMySummary() {
         </div>
 
         <div class="subm-footer-actions">
-          <button type="button" class="subm-foot-btn is-primary" onclick="shareMySummaryWhatsApp()">WhatsApp</button>
-          <button type="button" class="subm-foot-btn" onclick="closeModal('modalUserSummary'); selectUserForCustomization(${currentUser.id})">Personaje</button>
+          <button type="button" class="subm-foot-btn is-primary" onclick="closeModal('modalUserSummary'); selectUserForCustomization(${currentUser.id})">Personaje</button>
           <button type="button" class="subm-foot-btn is-muted" onclick="handleSignOut()">Salir</button>
         </div>
       </div>
@@ -1944,17 +2266,49 @@ function isOrganizerEmail(email) {
   return (email || "").toLowerCase() === "titorvc08@gmail.com";
 }
 
-function renderSessionHeader() {
+function escapeHtmlSafe(str) {
+  return String(str == null ? "" : str)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+function renderHeaderMiniProfile() {
   const avatarWrap = document.getElementById("navUserAvatar");
   const nameEl = document.getElementById("navUserName");
   const statusEl = document.getElementById("navUserStatus");
   const authPill = document.getElementById("btnOpenAuthModal");
+  const progressTrack = document.getElementById("headerMiniProgressTrack");
+  const progressFill = document.getElementById("headerMiniProgressFill");
+  const editRobotBtn = document.getElementById("btnHeaderEditRobot");
 
   if (currentUser) {
     const isOrg = isOrganizerEmail(currentUser.email);
-    const aura = getUserAuraColor(currentUser);
-    avatarWrap.innerHTML = renderRobotSVG(currentUser.robot);
-    nameEl.textContent = currentUser.name;
+    const fin = computePosadaFinanceAndTiers();
+    const myMember = (fin.members || []).find(
+      m => m && m.user && (m.user.email || "").toLowerCase() === (currentUser.email || "").toLowerCase()
+    ) || null;
+    const aura = (myMember && myMember.aura) || getUserAuraColor(currentUser);
+    const equippedTitleLabel =
+      (myMember && myMember.uniqueTitle && myMember.uniqueTitle.label) ||
+      (isOrg ? "Organizador Supremo" : "Ver mi resumen");
+    const te = window.PosadaModules && window.PosadaModules.TitlesEngine;
+    const equippedRaritySlug = (te && typeof te.getRaritySlug === "function")
+      ? te.getRaritySlug((myMember && myMember.uniqueTitle && myMember.uniqueTitle.rarity) || (isOrg ? "épico" : "base"))
+      : (isOrg ? "epico" : "base");
+    const pct = myMember ? Math.max(0, Math.min(100, Number(myMember.balancePct) || 0)) : 0;
+
+    if (avatarWrap) {
+      avatarWrap.innerHTML = renderRobotSVG(currentUser.robot);
+      avatarWrap.style.setProperty("--story-c1", aura.hex);
+      avatarWrap.style.setProperty("--story-c2", aura.hex);
+      avatarWrap.style.borderColor = aura.hex;
+      avatarWrap.classList.add("has-story-ring", "is-unseen-story");
+      avatarWrap.classList.remove("is-seen-story");
+    }
+    if (nameEl) nameEl.textContent = currentUser.name;
     if (authPill) {
       authPill.classList.toggle("is-organizer-session", isOrg);
       authPill.style.setProperty("--aura-color", aura.hex);
@@ -1963,29 +2317,46 @@ function renderSessionHeader() {
     }
     if (statusEl) {
       if (isOrg) {
-        statusEl.innerHTML = `<span class="org-epic-title" style="color:${aura.textHex || aura.hex};">Organizador</span><span class="org-status-sep" aria-hidden="true">&middot;</span><span class="org-summary-link">Mi resumen</span>`;
+        statusEl.innerHTML = `<span class="header-title-badge rarity-${equippedRaritySlug}">${escapeHtmlSafe(equippedTitleLabel)}</span><span class="org-status-sep" aria-hidden="true">&middot;</span><span class="org-summary-link">Mi resumen</span>`;
+        statusEl.style.display = "inline-flex";
       } else {
-        statusEl.textContent = "Ver mi resumen";
+        statusEl.innerHTML = `<span class="header-title-badge rarity-${equippedRaritySlug}">${escapeHtmlSafe(equippedTitleLabel)}</span>`;
+        statusEl.style.display = "inline-flex";
       }
-      statusEl.style.display = isOrg ? "inline-flex" : "block";
     }
-
-    // Anillo del avatar sincronizado 100% con el color de aura elegido por el usuario
-    avatarWrap.style.setProperty("--story-c1", aura.hex);
-    avatarWrap.style.setProperty("--story-c2", aura.hex);
-    avatarWrap.classList.add("has-story-ring");
-    avatarWrap.classList.add("is-unseen-story");
-    avatarWrap.classList.remove("is-seen-story");
+    if (progressTrack) progressTrack.classList.remove("hidden");
+    if (progressFill) {
+      progressFill.style.width = `${pct}%`;
+      progressFill.style.backgroundColor = aura.hex;
+    }
+    if (editRobotBtn) editRobotBtn.classList.remove("hidden");
   } else {
-    avatarWrap.innerHTML = renderRobotSVG(createBotConfig(198, 0, 0, 0, 0, 0));
-    avatarWrap.classList.remove("has-story-ring", "is-unseen-story", "is-seen-story");
-    if (authPill) authPill.classList.remove("is-organizer-session");
-    nameEl.textContent = "Iniciar sesión";
-    if (statusEl) {
-      statusEl.textContent = "";
-      statusEl.style.display = "none";
+    if (avatarWrap) {
+      avatarWrap.innerHTML = renderRobotSVG(createBotConfig(198, 0, 0, 0, 0, 0));
+      avatarWrap.classList.remove("has-story-ring", "is-unseen-story", "is-seen-story");
+      avatarWrap.style.borderColor = "";
     }
+    if (authPill) authPill.classList.remove("is-organizer-session");
+    if (nameEl) nameEl.textContent = "Iniciar sesión";
+    if (statusEl) {
+      statusEl.textContent = "Ver mi resumen";
+      statusEl.style.display = "block";
+    }
+    if (progressTrack) progressTrack.classList.remove("hidden");
+    if (progressFill) {
+      progressFill.style.width = "0%";
+      progressFill.style.backgroundColor = "";
+    }
+    if (editRobotBtn) editRobotBtn.classList.add("hidden");
   }
+}
+
+function updateNavUserBadge() {
+  renderHeaderMiniProfile();
+}
+
+function renderSessionHeader() {
+  renderHeaderMiniProfile();
 }
 
 function setAttendanceStatus(status) {
@@ -2016,10 +2387,14 @@ function selectUserForCustomization(personId) {
 
   // Si la cuenta tiene clave establecida o el usuario actual no tiene sesión, pedir autenticación
   if (!currentUser || currentUser.email.toLowerCase() !== person.email.toLowerCase()) {
-    document.getElementById("authErrorMsg").style.display = "none";
-    document.getElementById("authInputEmail").value = person.email;
-    document.getElementById("authInputName").value = person.name;
-    document.getElementById("authInputPin").value = "";
+    const errEl = document.getElementById("authErrorMsg");
+    if (errEl) errEl.style.display = "none";
+    const emailEl = document.getElementById("authInputEmail");
+    if (emailEl) emailEl.value = person.email;
+    const authNameEl = document.getElementById("authInputName");
+    if (authNameEl) authNameEl.value = person.name;
+    const pinEl = document.getElementById("authInputPin");
+    if (pinEl) pinEl.value = "";
     checkAuthDeduplication();
     openModal("modalAuth");
     showToast(`Inicia sesión con tu PIN para personalizar el perfil y estado de ${person.name}.`);
@@ -2204,10 +2579,10 @@ let attendeeFilter = "all";
 
 function setAttendeeFilter(mode) {
   attendeeFilter = mode || "all";
-  renderSummaryPanel();
+  renderCrewAvatarBoard();
 }
 
-function renderSummaryPanel() {
+function renderCrewAvatarBoard() {
   // Sincronizar barra de confirmación rápida del usuario activo vs CTA de invitado
   const myActionBox = document.getElementById("attendeeStatusActionBox");
   const guestCta = document.getElementById("guestAttendanceCta");
@@ -2251,15 +2626,8 @@ function renderSummaryPanel() {
     });
   }
 
-  // 1. Gente & Progreso Unificado (Zona de Equilibrio + Distintivos por Naturaleza del Aporte)
+  // 1. Gente & Progreso Unificado (Zona de Equilibrio + Títulos Desbloqueables Únicos)
   const fin = computePosadaFinanceAndTiers();
-  const tierColorMap = {
-    balanced: "#059669",
-    progress: "#0284C7",
-    confirmed_open: "#52525B",
-    pending: "#A1A1AA",
-    declined: "#A1A1AA"
-  };
 
   const pctEl = document.getElementById("equityGlobalPct");
   const metaEl = document.getElementById("equityGlobalMeta");
@@ -2284,113 +2652,120 @@ function renderSummaryPanel() {
       <button type="button" class="eq-kpi-chip is-action" onclick="jumpToSection('expensesSection')">
         <span>${shareLabel}</span><strong>$${fin.referenceShare} MXN &rarr;</strong>
       </button>
-      <button type="button" class="eq-kpi-chip is-action ${missingSlots > 0 ? "is-alert" : "is-done"}" onclick="setActiveMainTab('tab-plan'); setPlanSubView('bring'); setBringFilter('missing');">
+      <button type="button" class="eq-kpi-chip is-action ${missingSlots > 0 ? "is-alert" : "is-done"}" onclick="setActiveMainTab('tab-bring'); setBringFilter('missing');">
         <span>${missingSlots > 0 ? "Sin responsable" : "Todo cubierto"}</span>
         <strong>${missingSlots > 0 ? `${missingSlots} &rarr;` : "100%"}</strong>
       </button>
     `;
   }
 
-  const avatarsGrid = document.getElementById("summaryAvatarsGrid");
-  if (avatarsGrid) {
-    avatarsGrid.innerHTML = "";
-    const memberByEmail = {};
-    (fin.members || []).forEach(m => {
-      memberByEmail[(m.user.email || "").toLowerCase()] = m;
-    });
+  const avatarsGrid = document.getElementById("crewAvatarBoard") || document.getElementById("summaryAvatarsGrid");
+  if (!avatarsGrid) return;
 
-    const tierOrder = { balanced: 0, progress: 1, confirmed_open: 2, pending: 3, declined: 4 };
-    const filteredAttendees = (attendeesList || []).filter(person => {
-      if (attendeeFilter === "confirmed") return person.attendance === "confirmed";
-      if (attendeeFilter === "pending") return person.attendance !== "confirmed" && person.attendance !== "declined";
-      return true;
-    }).sort((a, b) => {
-      const ma = memberByEmail[(a.email || "").toLowerCase()];
-      const mb = memberByEmail[(b.email || "").toLowerCase()];
-      if (Boolean(ma && ma.isOrganizer) !== Boolean(mb && mb.isOrganizer)) {
-        return (ma && ma.isOrganizer) ? -1 : 1;
-      }
-      const oa = ma ? (tierOrder[ma.tierKey] ?? 3) : 3;
-      const ob = mb ? (tierOrder[mb.tierKey] ?? 3) : 3;
-      if (oa !== ob) return oa - ob;
-      return (a.name || "").localeCompare(b.name || "");
-    });
+  avatarsGrid.innerHTML = "";
+  const memberByEmail = {};
+  (fin.members || []).forEach(m => {
+    memberByEmail[(m.user.email || "").toLowerCase()] = m;
+  });
 
-    if (filteredAttendees.length === 0) {
-      avatarsGrid.innerHTML = `<div style="grid-column:1/-1; text-align:center; padding:18px 10px; font-size:0.78rem; color:var(--ink-secondary); border:1px dashed var(--border-hover); border-radius:12px;">Nadie en este filtro todavía. <button type="button" class="btn btn-secondary btn-sm" style="margin-left:6px; padding:3px 10px; font-size:0.72rem;" onclick="setAttendeeFilter('all')">Ver todos</button></div>`;
+  const tierOrder = { balanced: 0, progress: 1, confirmed_open: 2, pending: 3, declined: 4 };
+  const filteredAttendees = (attendeesList || []).filter(person => {
+    if (attendeeFilter === "confirmed") return person.attendance === "confirmed";
+    if (attendeeFilter === "pending") return person.attendance !== "confirmed" && person.attendance !== "declined";
+    return true;
+  }).sort((a, b) => {
+    const ma = memberByEmail[(a.email || "").toLowerCase()];
+    const mb = memberByEmail[(b.email || "").toLowerCase()];
+    if (Boolean(ma && ma.isOrganizer) !== Boolean(mb && mb.isOrganizer)) {
+      return (ma && ma.isOrganizer) ? -1 : 1;
     }
+    const oa = ma ? (tierOrder[ma.tierKey] ?? 3) : 3;
+    const ob = mb ? (tierOrder[mb.tierKey] ?? 3) : 3;
+    if (oa !== ob) return oa - ob;
+    const sa = ma ? (ma.balancePct || 0) : 0;
+    const sb = mb ? (mb.balancePct || 0) : 0;
+    if (sb !== sa) return sb - sa;
+    return (a.name || "").localeCompare(b.name || "");
+  });
 
-    const fairTarget = Math.max(1, fin.fairItemsTarget || 1);
-
-    filteredAttendees.forEach(person => {
-      const em = (person.email || "").toLowerCase();
-      const m = memberByEmail[em] || {
-        tierKey: "pending",
-        tierLabel: "Por confirmar",
-        itemsCount: 0,
-        balancePct: 0,
-        effectiveUnits: 0,
-        specialtyBadges: [],
-        isDriver: false,
-        isOrganizer: false,
-        isBalanced: false
-      };
-      const isMe = currentUser && currentUser.email.toLowerCase() === em;
-      const isOrg = Boolean(m.isOrganizer);
-      const isBalanced = Boolean(m.isBalanced);
-      const aura = m.aura || getUserAuraColor(person);
-      const barPct = m.tierKey === "declined" ? 0 : Math.min(100, m.balancePct || 0);
-      const intensity = m.tierKey === "declined" ? 0 : Number((barPct / 100).toFixed(2));
-      const tierColor = barPct > 0 ? aura.hex : (tierColorMap[m.tierKey] || "#A1A1AA");
-      const barBg = `linear-gradient(90deg, rgba(${aura.rgb}, 0.55) 0%, ${aura.hex} 100%)`;
-
-      const btn = document.createElement("button");
-      btn.type = "button";
-      btn.className = `epic-member-card has-dynamic-aura is-${m.tierKey} ${isOrg ? "is-organizer" : ""} ${isMe ? "is-me" : ""}`;
-      btn.style.setProperty("--aura-color", aura.hex);
-      btn.style.setProperty("--aura-text", aura.textHex || aura.hex);
-      btn.style.setProperty("--aura-rgb", aura.rgb);
-      btn.style.setProperty("--aura-intensity", String(intensity));
-      btn.title = `${person.name} • ${m.tierLabel} (${barPct}%). Clic para ver perfil o elegir tu color.`;
-      btn.onclick = () => openMemberSummaryModal(person.email || person.id);
-
-      const svgIcon = renderRobotSVG(person.robot, null, null, true);
-      const badges = Array.isArray(m.specialtyBadges) ? m.specialtyBadges : [];
-      const specialtyHtml = badges.length > 0
-        ? `<div class="epic-role-badges-row">${badges.map(b => `<span class="specialty-badge is-sp-${b.key}">${b.label}</span>`).join("")}</div>`
-        : "";
-
-      const progressText = m.tierKey === "declined"
-        ? "—"
-        : (isBalanced
-            ? (m.itemsCount > fairTarget ? "Parte cubierta" : "Equilibrio ✓")
-            : `${m.effectiveUnits}/${fairTarget} meta`);
-
-      // El estado solo se lee en texto neutro limpio, sin alterar el color del halo ni la tarjeta
-      const tierTagHtml = `<span class="epic-card-tier-tag is-neutral-status">${m.tierLabel}</span>`;
-
-      btn.innerHTML = `
-        <div class="epic-card-top">
-          <div class="epic-avatar-wrap">${svgIcon}</div>
-          <div class="epic-card-id">
-            <span class="epic-card-name">${person.name}${isMe ? " (Tú)" : ""}</span>
-            ${tierTagHtml}
-          </div>
-        </div>
-        ${specialtyHtml}
-        <div class="epic-card-metrics">
-          <span>${m.itemsCount} aporte${m.itemsCount === 1 ? "" : "s"}</span>
-          <strong>${progressText}</strong>
-        </div>
-        <div class="epic-card-bar">
-          <div class="epic-card-bar-fill" style="width:${barPct}%; background:${barBg};"></div>
-        </div>
-      `;
-      avatarsGrid.appendChild(btn);
-    });
+  if (filteredAttendees.length === 0) {
+    avatarsGrid.innerHTML = `<div style="grid-column:1/-1; text-align:center; padding:18px 10px; font-size:0.78rem; color:var(--ink-secondary); border:1px dashed var(--border-hover); border-radius:12px;">Nadie en este filtro todavía. <button type="button" class="btn btn-secondary btn-sm" style="margin-left:6px; padding:3px 10px; font-size:0.72rem;" onclick="setAttendeeFilter('all')">Ver todos</button></div>`;
+    return;
   }
 
-  // 2. Lado central: 5 siluetas de vehículos y medidor de capacidad para 13 participantes
+  const te = window.PosadaModules && window.PosadaModules.TitlesEngine;
+
+  filteredAttendees.forEach(person => {
+    const em = (person.email || "").toLowerCase();
+    const m = memberByEmail[em] || {
+      tierKey: "pending",
+      tierLabel: "Por confirmar",
+      itemsCount: 0,
+      balancePct: 0,
+      effectiveUnits: 0,
+      specialtyBadges: [],
+      uniqueTitle: null,
+      isDriver: false,
+      isOrganizer: false,
+      isBalanced: false
+    };
+    const isMe = currentUser && currentUser.email.toLowerCase() === em;
+    const isOrg = Boolean(m.isOrganizer);
+    const isBalanced = Boolean(m.isBalanced);
+    const isDeclined = m.tierKey === "declined";
+    const aura = m.aura || getUserAuraColor(person);
+    const barPct = isDeclined ? 0 : Math.min(100, m.balancePct || 0);
+    const intensity = isDeclined ? 0 : Number((barPct / 100).toFixed(2));
+    const barBg = `linear-gradient(90deg, rgba(${aura.rgb}, 0.55) 0%, ${aura.hex} 100%)`;
+
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = `epic-member-card crew-avatar-card has-dynamic-aura is-${m.tierKey} ${isOrg ? "is-organizer" : ""} ${isMe ? "is-me" : ""} ${isDeclined ? "is-declined" : ""}`;
+    btn.style.setProperty("--aura-color", aura.hex);
+    btn.style.setProperty("--aura-text", aura.textHex || aura.hex);
+    btn.style.setProperty("--aura-rgb", aura.rgb);
+    btn.style.setProperty("--aura-intensity", String(intensity));
+    btn.title = `${person.name} • ${m.tierLabel} (${barPct} pts). Clic para ver puntaje, perfil o elegir tu título.`;
+    btn.onclick = () => openMemberSummaryModal(person.email || person.id);
+
+    const svgIcon = renderRobotSVG(person.robot, null, null, true);
+    const badges = Array.isArray(m.specialtyBadges) ? m.specialtyBadges : [];
+    const titleLabel = (m.uniqueTitle && m.uniqueTitle.label) || (badges[0] && badges[0].label) || "";
+    const titleHint = (m.uniqueTitle && m.uniqueTitle.hint) || "";
+    const titleRaritySlug = (te && typeof te.getRaritySlug === "function")
+      ? te.getRaritySlug((m.uniqueTitle && m.uniqueTitle.rarity) || "base")
+      : "base";
+    const specialtyHtml = titleLabel
+      ? `<div class="epic-role-badges-row"><span class="specialty-badge crew-title-pill rarity-${titleRaritySlug} is-sp-${escapeHtmlSafe((m.uniqueTitle && m.uniqueTitle.key) || "voice")}" title="${escapeHtmlSafe(titleHint)}">${escapeHtmlSafe(titleLabel)}</span></div>`
+      : "";
+
+    const progressText = isDeclined ? "—" : `${m.balancePct} pts`;
+
+    const tierTagHtml = `<span class="epic-card-tier-tag is-neutral-status">${escapeHtmlSafe(m.tierLabel)}</span>`;
+
+    btn.innerHTML = `
+      <div class="epic-card-top">
+        <div class="epic-avatar-wrap crew-avatar-ring">${svgIcon}</div>
+        <div class="epic-card-id">
+          <span class="epic-card-name">${escapeHtmlSafe(person.name)}${isMe ? " (Tú)" : ""}</span>
+          ${tierTagHtml}
+        </div>
+      </div>
+      ${specialtyHtml}
+      <div class="epic-card-metrics">
+        <span>${m.itemsCount} aporte${m.itemsCount === 1 ? "" : "s"}</span>
+        <strong>${progressText}</strong>
+      </div>
+      <div class="epic-card-bar">
+        <div class="epic-card-bar-fill" style="width:${barPct}%; background:${barBg};"></div>
+      </div>
+    `;
+    avatarsGrid.appendChild(btn);
+  });
+}
+
+function renderCarsSection() {
+  // 2. Coches y medidor de capacidad por lugares disponibles vs ocupados
   const capacityStats = document.getElementById("transportCapacityStats");
   const capacityFill = document.getElementById("transportCapacityFill");
 
@@ -2403,118 +2778,122 @@ function renderSummaryPanel() {
     totalCarCapacity += (s + 1); // conductor + pasajeros
     totalCarTaken += (p + 1);
   });
+  const totalFreeSeats = Math.max(0, totalCarCapacity - totalCarTaken);
 
   if (capacityStats) {
-    capacityStats.textContent = `${totalCarTaken} / 13 asientos`;
+    capacityStats.textContent = `${totalFreeSeats} disponibles · ${totalCarTaken} ocupados`;
   }
   if (capacityFill) {
-    const pct = Math.min(100, Math.round((totalCarTaken / 13) * 100));
+    const pct = totalCarCapacity > 0 ? Math.min(100, Math.round((totalCarTaken / totalCarCapacity) * 100)) : 0;
     capacityFill.style.width = `${pct}%`;
   }
 
   const carsGrid = document.getElementById("summaryCarsGrid");
-  if (carsGrid) {
-    carsGrid.innerHTML = "";
-    const maxCars = 4;
-    for (let i = 0; i < maxCars; i++) {
-      const car = carsList[i] || null;
-      const isMine = car && currentUser && car.driverEmail.toLowerCase() === currentUser.email.toLowerCase();
+  if (!carsGrid) return;
 
-      if (car) {
-        const totalSeats = Number(car.seats) || 3;
-        const passengers = Array.isArray(car.passengers) ? car.passengers : [];
-        const takenPassengerSeats = passengers.length;
-        const freePassengerSeats = Math.max(0, totalSeats - takenPassengerSeats);
+  carsGrid.innerHTML = "";
+  const maxCars = Math.max(4, (carsList || []).length);
+  for (let i = 0; i < maxCars; i++) {
+    const car = carsList[i] || null;
+    const isMine = car && currentUser && car.driverEmail.toLowerCase() === currentUser.email.toLowerCase();
 
-        const totalCapacity = totalSeats + 1; // contando al conductor
-        const totalPeople = takenPassengerSeats + 1;
-        const fillPercent = Math.round((totalPeople / totalCapacity) * 100);
+    if (car) {
+      const totalSeats = Math.max(1, Number(car.seats) || 3);
+      const passengers = Array.isArray(car.passengers) ? car.passengers : [];
+      const takenPassengerSeats = passengers.length;
+      const freePassengerSeats = Math.max(0, totalSeats - takenPassengerSeats);
 
-        let vibeTier = "vibe-tier-low";
-        let vibeLabel = "Solo piloto";
+      const totalCapacity = totalSeats + 1;
+      const totalPeople = takenPassengerSeats + 1;
+      const passOccPct = Math.min(100, Math.round((takenPassengerSeats / totalSeats) * 100));
 
-        if (freePassengerSeats === 0) {
-          vibeTier = "vibe-tier-max";
-          vibeLabel = "Auto completo • Fiesta";
-        } else if (takenPassengerSeats >= 2 || (takenPassengerSeats / totalSeats) >= 0.5) {
-          vibeTier = "vibe-tier-high";
-          vibeLabel = `${freePassengerSeats} libre${freePassengerSeats > 1 ? 's' : ''} • Casi lleno`;
-        } else if (takenPassengerSeats >= 1) {
-          vibeTier = "vibe-tier-mid";
-          vibeLabel = `${freePassengerSeats} libre${freePassengerSeats > 1 ? 's' : ''} • Buena vibra`;
+      let occClass = "car-occ-0";
+      let occLabel = `${freePassengerSeats} lugares libres`;
+      const isCarFull = freePassengerSeats === 0 || passOccPct >= 100;
+
+      if (isCarFull) {
+        occClass = "car-occ-full";
+        occLabel = "Sin lugares libres";
+      } else if (passOccPct >= 75) {
+        occClass = "car-occ-high";
+        occLabel = `${freePassengerSeats} libre${freePassengerSeats > 1 ? 's' : ''} · Casi lleno`;
+      } else if (passOccPct >= 45) {
+        occClass = "car-occ-mid";
+        occLabel = `${freePassengerSeats} libre${freePassengerSeats > 1 ? 's' : ''} · Buena vibra`;
+      } else if (passOccPct > 0) {
+        occClass = "car-occ-low";
+        occLabel = `${freePassengerSeats} libre${freePassengerSeats > 1 ? 's' : ''} · Arrancando`;
+      }
+
+      const slot = document.createElement("div");
+      slot.className = `car-slot filled ${occClass} ${isMine ? 'is-mine' : ''}`;
+
+      let dotsHtml = `<span class="seat-dot driver-dot" title="Conductor: ${escapeHtmlSafe(car.driver)}"></span>`;
+      for (let s = 0; s < totalSeats; s++) {
+        if (s < takenPassengerSeats) {
+          const pName = passengers[s] ? passengers[s].name : "Pasajero";
+          dotsHtml += `<span class="seat-dot dot-taken" title="Ocupado por ${escapeHtmlSafe(pName)}"></span>`;
         } else {
-          vibeTier = "vibe-tier-low";
-          vibeLabel = `${freePassengerSeats} lugares libres`;
+          dotsHtml += `<span class="seat-dot dot-free" title="Asiento libre para pasajero"></span>`;
         }
+      }
 
-        const slot = document.createElement("div");
-        slot.className = `car-slot filled ${vibeTier} ${isMine ? 'is-mine' : ''}`;
+      slot.title = `Auto de ${car.driver}: ${occLabel} (${totalPeople}/${totalCapacity} a bordo). Clic para ver detalles.`;
+      slot.onclick = (e) => {
+        if (e.target.closest(".car-retire-quick-btn")) return;
+        openCarDetailModal(car.id);
+      };
 
-        // Generar puntitos de visualización:
-        // 1er punto: Conductor (siempre lleno con ámbar/dorado)
-        // Siguientes puntos: Pasajeros (lleno o vacío)
-        let dotsHtml = `<span class="seat-dot driver-dot" title="Conductor: ${car.driver}"></span>`;
-        for (let s = 0; s < totalSeats; s++) {
-          if (s < takenPassengerSeats) {
-            const pName = passengers[s] ? passengers[s].name : "Pasajero";
-            dotsHtml += `<span class="seat-dot dot-taken" title="Ocupado por ${pName}"></span>`;
-          } else {
-            dotsHtml += `<span class="seat-dot dot-free" title="Asiento libre para pasajero"></span>`;
-          }
-        }
-
-        slot.title = `Auto de ${car.driver}: ${vibeLabel} (${totalPeople}/${totalCapacity} a bordo). Clic para ver detalles.`;
-        slot.onclick = (e) => {
-          // Si hace clic en el botón de quitar, no abrir modal
-          if (e.target.closest(".car-retire-quick-btn")) return;
-          openCarDetailModal(car.id);
-        };
-
-        slot.innerHTML = `
-          ${isMine ? `<button type="button" class="car-retire-quick-btn" title="Quitar mi auto" onclick="retireCar(${car.id})">&times;</button>` : ''}
-          <div class="car-card-top-row">
-            <svg class="car-silhouette-svg" viewBox="0 0 44 28" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M4 17h36v5a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-5z"/>
-              <path d="M8 17l4-9h20l4 9"/>
-              <circle cx="12" cy="22" r="2.5" fill="currentColor"/>
-              <circle cx="32" cy="22" r="2.5" fill="currentColor"/>
-            </svg>
-            <span class="car-zone-tag">${car.zone || 'Mérida'}</span>
-          </div>
-          <span class="car-slot-title">${car.driver}</span>
-          <div class="car-vibe-bar">
-            <div class="car-vibe-fill" style="width:${fillPercent}%;"></div>
-          </div>
-          <div class="car-seats-dots">
-            ${dotsHtml}
-          </div>
-          <span class="car-slot-desc">${car.model}</span>
-          <span class="car-status-pill">${vibeLabel}</span>
-        `;
-        carsGrid.appendChild(slot);
-      } else {
-        const slot = document.createElement("div");
-        slot.className = "car-slot empty";
-        slot.title = `Cupo libre ${i + 1}. Clic para registrar tu coche y ser Conductor VIP.`;
-        slot.onclick = () => {
-          if (!requireAuth()) return;
-          openModal("modalCar");
-        };
-        slot.innerHTML = `
-          <svg class="car-silhouette-svg" viewBox="0 0 44 28" fill="none" stroke="currentColor" stroke-width="1.8" stroke-dasharray="3 3" stroke-linecap="round" stroke-linejoin="round">
+      slot.innerHTML = `
+        ${isMine ? `<button type="button" class="car-retire-quick-btn" title="Quitar mi auto" onclick="retireCar(${car.id})">&times;</button>` : ''}
+        <div class="car-card-top-row">
+          <svg class="car-silhouette-svg" viewBox="0 0 44 28" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <path d="M4 17h36v5a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-5z"/>
             <path d="M8 17l4-9h20l4 9"/>
-            <circle cx="12" cy="22" r="2"/>
-            <circle cx="32" cy="22" r="2"/>
+            <circle cx="12" cy="22" r="2.5" fill="currentColor"/>
+            <circle cx="32" cy="22" r="2.5" fill="currentColor"/>
           </svg>
-          <span class="car-slot-title">Auto ${i + 1} libre</span>
-          <span class="car-slot-desc">Llevaré mi coche</span>
-          <span class="car-action-hint">+ Activar VIP</span>
-        `;
-        carsGrid.appendChild(slot);
-      }
+          <span class="car-zone-tag">${escapeHtmlSafe(car.zone || 'Mérida')}</span>
+        </div>
+        <span class="car-slot-title">${escapeHtmlSafe(car.driver)}</span>
+        <div class="car-occ-bar">
+          <div class="car-occ-fill" style="width:${passOccPct}%;"></div>
+        </div>
+        <div class="car-seats-dots">
+          ${dotsHtml}
+        </div>
+        <span class="car-slot-desc">${escapeHtmlSafe(car.model)}</span>
+        ${isCarFull ? `<span class="car-full-badge">¡Caravana completa!</span>` : ''}
+        <span class="car-status-pill">${escapeHtmlSafe(occLabel)}</span>
+      `;
+      carsGrid.appendChild(slot);
+    } else {
+      const slot = document.createElement("div");
+      slot.className = "car-slot empty";
+      slot.title = `Cupo libre ${i + 1}. Clic para registrar tu coche y ser Conductor VIP.`;
+      slot.onclick = () => {
+        if (!requireAuth()) return;
+        openModal("modalCar");
+      };
+      slot.innerHTML = `
+        <svg class="car-silhouette-svg" viewBox="0 0 44 28" fill="none" stroke="currentColor" stroke-width="1.8" stroke-dasharray="3 3" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M4 17h36v5a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-5z"/>
+          <path d="M8 17l4-9h20l4 9"/>
+          <circle cx="12" cy="22" r="2"/>
+          <circle cx="32" cy="22" r="2"/>
+        </svg>
+        <span class="car-slot-title">Auto ${i + 1} libre</span>
+        <span class="car-slot-desc">Llevaré mi coche</span>
+        <span class="car-action-hint">+ Activar VIP</span>
+      `;
+      carsGrid.appendChild(slot);
     }
   }
+}
+
+function renderSummaryPanel() {
+  renderCrewAvatarBoard();
+  renderCarsSection();
 }
 
 // ==========================================================================
@@ -2529,16 +2908,46 @@ function getEditingRobot() {
   return ensureRobotParts(attendeesList[1].robot);
 }
 
+function getOtherAttendeesUsedHexes(ownerEmail = "") {
+  const myEmailLow = String(ownerEmail || (currentUser && currentUser.email) || "").trim().toLowerCase();
+  const resolvedMap = typeof resolveUniqueMemberAuraColors === "function"
+    ? resolveUniqueMemberAuraColors(attendeesList)
+    : {};
+  const used = [];
+  (attendeesList || []).forEach((u, idx) => {
+    if (!u) return;
+    const em = (u.email || "").trim().toLowerCase();
+    if (em && myEmailLow && em === myEmailLow) return;
+    const key = em || `__idx_${u.id ?? idx}`;
+    const hex = resolvedMap[key];
+    if (hex) used.push(hex);
+  });
+  if (typeof isOrganizerEmail === "function" && !isOrganizerEmail(myEmailLow)) {
+    if (typeof ORGANIZER_DEFAULT_AURA_HEX === "string" && !used.includes(ORGANIZER_DEFAULT_AURA_HEX)) {
+      used.push(ORGANIZER_DEFAULT_AURA_HEX);
+    }
+  }
+  return used;
+}
+
 function initQuickSwatches() {
   const row = document.getElementById("quickSwatchesRow");
   if (!row) return;
   row.innerHTML = "";
 
+  const myEmail = (editingTarget !== "pusio" && currentUser && currentUser.email) ? currentUser.email : "";
+  const takenHexes = (editingTarget !== "pusio" && myEmail) ? getOtherAttendeesUsedHexes(myEmail) : [];
+
   QUICK_HSL_SWATCHES.forEach(sw => {
+    const swHex = hslToHex(sw);
+    if (takenHexes.length > 0 && typeof isColorTooCloseToUsed === "function" && isColorTooCloseToUsed(swHex, takenHexes)) {
+      return; // Ocultar colores ya ocupados por otros integrantes
+    }
     const btn = document.createElement("button");
     btn.type = "button";
     btn.className = "mini-swatch";
     btn.style.backgroundColor = hslStr(sw);
+    btn.title = swHex;
     btn.onclick = () => {
       if (editingTarget !== "pusio" && !requireAuth()) return;
       const r = getEditingRobot();
@@ -2548,9 +2957,117 @@ function initQuickSwatches() {
       }
       studioIsDirty = true;
       renderRobotStudio();
+      triggerReactiveButton("#studioCanvasWrap", "pulse");
     };
     row.appendChild(btn);
   });
+}
+
+function hslToHex(hslObj) {
+  const c = hslObj || { h: 200, s: 80, l: 50 };
+  const h = (((Number(c.h) || 0) % 360) + 360) % 360;
+  const s = Math.max(0, Math.min(100, Number(c.s) || 0)) / 100;
+  const l = Math.max(0, Math.min(100, Number(c.l) || 0)) / 100;
+  const a = s * Math.min(l, 1 - l);
+  const f = (n) => {
+    const k = (n + h / 30) % 12;
+    const color = l - a * Math.max(Math.min(k - 3, 9 - k, 1), -1);
+    return Math.round(255 * color).toString(16).padStart(2, "0");
+  };
+  return `#${f(0)}${f(8)}${f(4)}`.toUpperCase();
+}
+
+function hexToHsl(rawHex) {
+  const m = String(rawHex || "").trim().match(/^#?([0-9a-fA-F]{6})$/);
+  if (!m) return null;
+  const r = parseInt(m[1].slice(0, 2), 16) / 255;
+  const g = parseInt(m[1].slice(2, 4), 16) / 255;
+  const b = parseInt(m[1].slice(4, 6), 16) / 255;
+  const max = Math.max(r, g, b);
+  const min = Math.min(r, g, b);
+  let h = 0;
+  let s = 0;
+  const l = (max + min) / 2;
+  if (max !== min) {
+    const d = max - min;
+    s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+    if (max === r) h = ((g - b) / d) + (g < b ? 6 : 0);
+    else if (max === g) h = ((b - r) / d) + 2;
+    else h = ((r - g) / d) + 4;
+    h *= 60;
+  }
+  return {
+    h: Math.round(h) % 360,
+    s: Math.round(s * 100),
+    l: Math.max(12, Math.min(92, Math.round(l * 100)))
+  };
+}
+
+function selectStudioPart(part) {
+  if (!PART_LABELS[part]) return;
+  activePart = part;
+  document.querySelectorAll("#anatomyTabs .anatomy-pill").forEach(b => {
+    b.classList.toggle("active", b.dataset.part === part);
+  });
+  renderRobotStudio();
+}
+
+function renderShapesGrid(r) {
+  const shapesGrid = document.getElementById("shapesGrid");
+  const countBadge = document.getElementById("studioPartCountBadge");
+  const keys = CATALOG_KEYS[activePart] || [];
+  if (countBadge) {
+    countBadge.textContent = `${keys.length} diseños`;
+  }
+  if (!shapesGrid || !r) return;
+  shapesGrid.innerHTML = "";
+
+  keys.forEach(shapeKey => {
+    const isSel = r[activePart] && r[activePart].shape === shapeKey;
+    const tile = document.createElement("button");
+    tile.type = "button";
+    tile.className = `shape-tile ${isSel ? "selected" : ""}`;
+    tile.title = shapeKey === "none" ? "Sin pieza" : shapeKey;
+
+    if (shapeKey === "none") {
+      tile.innerHTML = `<span class="shape-none-label">Sin pieza</span>`;
+    } else {
+      tile.innerHTML = renderRobotSVG(r, activePart, shapeKey);
+    }
+
+    tile.onclick = () => {
+      if (editingTarget !== "pusio" && !requireAuth()) return;
+      r[activePart].shape = shapeKey;
+      triggerCanvasPop();
+      studioIsDirty = true;
+      renderRobotStudio();
+      triggerReactiveButton("#studioCanvasWrap", "pulse");
+    };
+    shapesGrid.appendChild(tile);
+  });
+}
+
+function updateColorUI(r) {
+  if (!r) return;
+  const meta = PART_LABELS[activePart] || PART_LABELS.face;
+  const titleEl = document.getElementById("activePartTitle");
+  const lblPri = document.getElementById("lblChannelPri");
+  const lblSec = document.getElementById("lblChannelSec");
+  const dotPri = document.getElementById("dotChannelPri");
+  const dotSec = document.getElementById("dotChannelSec");
+  const btnPri = document.getElementById("btnChannelPri");
+  const btnSec = document.getElementById("btnChannelSec");
+
+  if (titleEl) titleEl.textContent = meta.title;
+  if (lblPri) lblPri.textContent = meta.pri;
+  if (lblSec) lblSec.textContent = meta.sec;
+  if (dotPri && r[activePart]) dotPri.style.backgroundColor = hslStr(r[activePart].pri);
+  if (dotSec && r[activePart]) dotSec.style.backgroundColor = hslStr(r[activePart].sec);
+  if (btnPri) btnPri.classList.toggle("active", activeColorChannel === "pri");
+  if (btnSec) btnSec.classList.toggle("active", activeColorChannel === "sec");
+
+  const activeHsl = (r[activePart] && r[activePart][activeColorChannel]) || { h: 198, s: 85, l: 55 };
+  syncWheelAndSliders(activeHsl);
 }
 
 function renderRobotStudio() {
@@ -2595,71 +3112,42 @@ function renderRobotStudio() {
     }
   }
 
-  const meta = PART_LABELS[activePart];
-  document.getElementById("activePartTitle").textContent = meta.title;
-  document.getElementById("lblChannelPri").textContent = meta.pri;
-  document.getElementById("lblChannelSec").textContent = meta.sec;
-
-  // Puntos de color en el selector de canal Primario / Secundario
-  document.getElementById("dotChannelPri").style.backgroundColor = hslStr(r[activePart].pri);
-  document.getElementById("dotChannelSec").style.backgroundColor = hslStr(r[activePart].sec);
-
-  document.getElementById("btnChannelPri").classList.toggle("active", activeColorChannel === "pri");
-  document.getElementById("btnChannelSec").classList.toggle("active", activeColorChannel === "sec");
-
-  // Cuadrícula de diseños Bottts de la pieza activa
-  const shapesGrid = document.getElementById("shapesGrid");
-  shapesGrid.innerHTML = "";
-  const keys = CATALOG_KEYS[activePart] || [];
-
-  keys.forEach(shapeKey => {
-    const isSel = r[activePart].shape === shapeKey;
-    const tile = document.createElement("button");
-    tile.type = "button";
-    tile.className = `shape-tile ${isSel ? 'selected' : ''}`;
-
-    if (shapeKey === "none") {
-      tile.innerHTML = `<span class="shape-none-label">Sin pieza</span>`;
-    } else {
-      tile.innerHTML = renderRobotSVG(r, activePart, shapeKey);
-    }
-
-    tile.onclick = () => {
-      if (editingTarget !== "pusio" && !requireAuth()) return;
-      r[activePart].shape = shapeKey;
-      triggerCanvasPop();
-      studioIsDirty = true;
-      renderRobotStudio();
-    };
-    shapesGrid.appendChild(tile);
+  document.querySelectorAll("#anatomyTabs .anatomy-pill").forEach(b => {
+    b.classList.toggle("active", b.dataset.part === activePart);
   });
 
-  // Sincronizar el Círculo de Hue y los Sliders con el canal activo (Primario o Secundario)
-  const activeHsl = r[activePart][activeColorChannel];
-  syncWheelAndSliders(activeHsl);
+  renderShapesGrid(r);
+  initQuickSwatches();
+  updateColorUI(r);
 }
 
 function syncWheelAndSliders(hslObj) {
   const centerSwatch = document.getElementById("activeColorCenterSwatch");
   const thumb = document.getElementById("hueThumb");
+  const wheel = document.getElementById("interactiveHueWheel");
   const sSat = document.getElementById("sliderSat");
   const sLight = document.getElementById("sliderLight");
+  const nativeColorEl = document.getElementById("studioNativeColorInput");
+  const hexInputEl = document.getElementById("studioHexInput");
 
   if (centerSwatch) centerSwatch.style.backgroundColor = hslStr(hslObj);
 
-  // Posicionar el indicador circular (#hueThumb) sobre el anillo de 136px (radio medio = 52px)
   if (thumb) {
+    const wheelWidth = (wheel && wheel.clientWidth) ? wheel.clientWidth : 136;
+    const center = wheelWidth / 2;
+    const radius = Math.max(40, wheelWidth / 2 - 14);
     const rad = ((hslObj.h - 90) * Math.PI) / 180;
-    const radius = 52;
-    const x = 68 + radius * Math.cos(rad);
-    const y = 68 + radius * Math.sin(rad);
+    const x = center + radius * Math.cos(rad);
+    const y = center + radius * Math.sin(rad);
     thumb.style.left = `${x}px`;
     thumb.style.top = `${y}px`;
     thumb.style.backgroundColor = `hsl(${hslObj.h}, 90%, 55%)`;
   }
 
-  document.getElementById("valSat").textContent = `${Math.round(hslObj.s)}%`;
-  document.getElementById("valLight").textContent = `${Math.round(hslObj.l)}%`;
+  const valSatEl = document.getElementById("valSat");
+  const valLightEl = document.getElementById("valLight");
+  if (valSatEl) valSatEl.textContent = `${Math.round(hslObj.s)}%`;
+  if (valLightEl) valLightEl.textContent = `${Math.round(hslObj.l)}%`;
 
   if (sSat) {
     sSat.value = hslObj.s;
@@ -2669,6 +3157,16 @@ function syncWheelAndSliders(hslObj) {
     sLight.value = hslObj.l;
     sLight.style.background = `linear-gradient(90deg, hsl(${hslObj.h}, ${hslObj.s}%, 12%), hsl(${hslObj.h}, ${hslObj.s}%, 50%), hsl(${hslObj.h}, ${hslObj.s}%, 92%))`;
   }
+
+  const hexVal = hslToHex(hslObj);
+  if (nativeColorEl) {
+    nativeColorEl.classList.add("hex-wheel-swatch");
+    nativeColorEl.value = hexVal;
+    nativeColorEl.style.setProperty("--picked-hex", hexVal);
+  }
+  if (hexInputEl && document.activeElement !== hexInputEl) {
+    hexInputEl.value = hexVal;
+  }
 }
 
 function setupModernHueWheel() {
@@ -2676,6 +3174,25 @@ function setupModernHueWheel() {
   if (!wheel) return;
 
   let dragging = false;
+
+  function applyStudioHex(rawHex, keepInputFocused = false) {
+    if (editingTarget !== "pusio" && !requireAuth()) return false;
+    const hsl = hexToHsl(rawHex);
+    if (!hsl) return false;
+    const r = getEditingRobot();
+    r[activePart][activeColorChannel] = hsl;
+    if (activePart === "texture") {
+      r.face.sec = { ...hsl };
+    }
+    studioIsDirty = true;
+    renderRobotStudio();
+    triggerReactiveButton("#studioNativeColorInput", "pulse");
+    if (keepInputFocused) {
+      const hexInputEl = document.getElementById("studioHexInput");
+      if (hexInputEl) hexInputEl.value = String(rawHex).toUpperCase().startsWith("#") ? String(rawHex).toUpperCase() : `#${String(rawHex).toUpperCase()}`;
+    }
+    return true;
+  }
 
   function updateHueFromPointer(e) {
     if (editingTarget !== "pusio" && !requireAuth()) return;
@@ -2732,6 +3249,33 @@ function setupModernHueWheel() {
     studioIsDirty = true;
     renderRobotStudio();
   });
+
+  // Selector circular nativo + input HEX bidireccional
+  const nativeColorEl = document.getElementById("studioNativeColorInput");
+  if (nativeColorEl && !nativeColorEl.dataset.wired) {
+    nativeColorEl.dataset.wired = "1";
+    nativeColorEl.addEventListener("input", (e) => applyStudioHex(e.target.value, false));
+    nativeColorEl.addEventListener("change", (e) => applyStudioHex(e.target.value, false));
+  }
+
+  const hexInputEl = document.getElementById("studioHexInput");
+  if (hexInputEl && !hexInputEl.dataset.wired) {
+    hexInputEl.dataset.wired = "1";
+    hexInputEl.addEventListener("input", (e) => {
+      const clean = String(e.target.value || "").trim();
+      if (/^#?[0-9a-fA-F]{6}$/.test(clean)) {
+        applyStudioHex(clean, true);
+      }
+    });
+    hexInputEl.addEventListener("change", (e) => {
+      const ok = applyStudioHex(e.target.value, false);
+      if (!ok) {
+        const r = getEditingRobot();
+        const cur = (r && r[activePart] && r[activePart][activeColorChannel]) || { h: 198, s: 85, l: 55 };
+        hexInputEl.value = hslToHex(cur);
+      }
+    });
+  }
 }
 
 function triggerCanvasPop() {
@@ -2852,7 +3396,7 @@ function renderDynamicSparks() {
   const missingSlots = Math.max(0, (fin.totalSlots || 0) - (fin.filledSlots || 0));
   if (missingSlots > 0) {
     gapChips.push(`
-      <button type="button" class="spark-chip" onclick="togglePusioChat(false); setResponsibilityFilter('unclaimed'); jumpToSection('activitiesSection');">
+      <button type="button" class="spark-chip" onclick="togglePusioChat(false); setActiveMainTab('tab-bring'); setBringFilter('missing');">
         <span class="spark-dot dot-coral"></span>
         <span>${missingSlots} insumos sin responsable</span>
       </button>
@@ -3049,10 +3593,12 @@ function renderMemberQuickModal() {
   const fin = computePosadaFinanceAndTiers();
   const m = (fin.members || []).find(x => (x.user.email || "").toLowerCase() === (user.email || "").toLowerCase()) || null;
   const isOrg = Boolean(m && m.isOrganizer);
+  const te = window.PosadaModules && window.PosadaModules.TitlesEngine;
   const badges = (m && Array.isArray(m.specialtyBadges)) ? m.specialtyBadges : [];
-  const badgesHtml = badges.length > 0
-    ? `<div class="subm-badges-row">${badges.map(b => `<span class="specialty-badge is-sp-${b.key}">${b.label}</span>`).join("")}</div>`
-    : "";
+  const badgesHtml = badges.map(b => {
+    const rSlug = (te && typeof te.getRaritySlug === "function") ? te.getRaritySlug(b.rarity || "base") : "base";
+    return `<span class="specialty-badge rarity-${rSlug} is-sp-${escapeHtmlSafe(b.key)}">${escapeHtmlSafe(b.label)}</span>`;
+  }).join("");
 
   const itemsListHtml = detail.items.length > 0
     ? `
@@ -3067,21 +3613,22 @@ function renderMemberQuickModal() {
             return `
               <div class="subm-flat-row">
                 <div class="subm-flat-left">
-                  <span class="subm-flat-title">${it.name}</span>
-                  ${subBits ? `<span class="subm-flat-sub">${subBits}</span>` : ""}
+                  <span class="subm-flat-title">${escapeHtmlSafe(it.name)}</span>
+                  ${subBits ? `<span class="subm-flat-sub">${escapeHtmlSafe(subBits)}</span>` : ""}
                 </div>
-                <span class="subm-flat-right ${costTxt === "Sin costo" ? "is-free" : ""}">${costTxt}</span>
+                <span class="subm-flat-right ${costTxt === "Sin costo" ? "is-free" : ""}">${escapeHtmlSafe(costTxt)}</span>
               </div>
             `;
           }).join("")}
         </div>
       </div>
     `
-    : `<div class="subm-empty"><span>${user.name} aún no aparta insumos.</span></div>`;
+    : `<div class="subm-empty"><span>${escapeHtmlSafe(user.name)} aún no aparta insumos.</span></div>`;
 
   const aura = (m && m.aura) || getUserAuraColor(user);
   const pct = m ? (m.balancePct || 0) : 0;
   const intensity = Number((pct / 100).toFixed(2));
+  const breakdownHtml = typeof buildScoreBreakdownHtml === "function" ? buildScoreBreakdownHtml(m) : "";
 
   body.innerHTML = `
     <div class="subm-clean-shell">
@@ -3090,12 +3637,12 @@ function renderMemberQuickModal() {
           ${buildAuraRingAvatarHtml(user, pct, aura.hex)}
           <div class="subm-identity">
             <div class="subm-name-row">
-              <h3 class="subm-name">${user.name}${isMe ? " (Tú)" : ""}</h3>
-              <span class="subm-pct-pill" style="color:${aura.hex};">${pct}%</span>
+              <h3 class="subm-name">${escapeHtmlSafe(user.name)}${isMe ? " (Tú)" : ""}</h3>
+              <span class="subm-pct-pill" style="color:${aura.textHex || aura.hex};">${pct} pts</span>
             </div>
             <div class="subm-badges-row">
-              ${badges.map(b => `<span class="specialty-badge is-sp-${b.key}">${b.label}</span>`).join("")}
-              <span class="subm-status-tag ${m && m.isBalanced ? "is-balanced" : ""}">${m ? m.tierLabel : "Por confirmar"}</span>
+              ${badgesHtml}
+              <span class="subm-status-tag ${m && m.isBalanced ? "is-balanced" : ""}">${escapeHtmlSafe(m ? m.tierLabel : "Por confirmar")}</span>
             </div>
           </div>
           <div class="spotlight-controls">
@@ -3104,20 +3651,22 @@ function renderMemberQuickModal() {
             <button type="button" class="spotlight-close-btn" onclick="closeModal('modalMemberQuickSummary')" title="Cerrar" aria-label="Cerrar">&times;</button>
           </div>
         </div>
-        ${isMe ? buildAuraColorPickerHtml(aura.hex) : ""}
-        ${isMe ? buildCustomTitlePickerHtml(user, m, "profile") : ""}
+        ${isMe ? buildAuraColorPickerHtml(aura.hex, user.email) : ""}
+        ${isMe ? buildCustomTitlePickerHtml(user, m, "profile", fin) : ""}
       </div>
 
       <div class="subm-facts-grid">
         <div class="subm-fact-cell">
           <span class="subm-fact-label">Transporte</span>
-          <strong class="subm-fact-val">${detail.transport}</strong>
+          <strong class="subm-fact-val">${escapeHtmlSafe(detail.transport)}</strong>
         </div>
         <div class="subm-fact-cell">
           <span class="subm-fact-label">Estimado</span>
           <strong class="subm-fact-val">${detail.myTotalCost > 0 ? `~$${detail.myTotalCost} MXN` : "$0 MXN"}</strong>
         </div>
       </div>
+
+      ${breakdownHtml}
 
       ${itemsListHtml}
 
@@ -3192,12 +3741,12 @@ function getMemberDetailedContributions(user) {
   const counts = { food: 0, activity: 0, additional: 0 };
 
   (collaborations || []).forEach(c => {
-    if (c.decisionStatus === "cancelled") return;
+    if ((c.decisionStatus || "confirmed") !== "confirmed") return;
     const isFood = (c.category || "").toLowerCase().includes("comida") || (c.category || "").toLowerCase().includes("bebida");
     const kind = isFood ? "food" : "activity";
     (c.items || []).forEach(it => {
       const claimers = getItemClaimers(it);
-      const itemCost = estimateTotalCostMXNFor13(it);
+      const itemCost = getEffectiveItemCostMXN("collab", c.id, it);
       totalPosadaCost += itemCost;
       if (claimers.some(matchesUser)) {
         const shareCount = Math.max(1, claimers.length);
@@ -3229,7 +3778,7 @@ function getMemberDetailedContributions(user) {
 
   (additionalsList || []).forEach(addItem => {
     const claimers = getItemClaimers(addItem);
-    const itemCost = estimateTotalCostMXNFor13(addItem);
+    const itemCost = getEffectiveItemCostMXN("add", null, addItem);
     totalPosadaCost += itemCost;
     if (claimers.some(matchesUser)) {
       const shareCount = Math.max(1, claimers.length);
@@ -3343,11 +3892,11 @@ function renderEquityMemberSpotlight(membersWithScore = []) {
                 <div class="spotlight-mini-avatars">
                   ${it.companions.slice(0, 4).map(c =>
                     c.robot
-                      ? `<span class="spotlight-mini-bot" title="Compartido con ${c.name}">${renderRobotSVG(c.robot, null, null, true)}</span>`
-                      : `<span class="spotlight-mini-initial" title="Compartido con ${c.name}">${(c.name || "?").slice(0, 1).toUpperCase()}</span>`
+                      ? `<span class="spotlight-mini-bot" title="Compartido con ${escapeHtmlSafe(c.name)}">${renderRobotSVG(c.robot, null, null, true)}</span>`
+                      : `<span class="spotlight-mini-initial" title="Compartido con ${escapeHtmlSafe(c.name)}">${escapeHtmlSafe((c.name || "?").slice(0, 1).toUpperCase())}</span>`
                   ).join("")}
                 </div>
-                <span class="spotlight-shared-text">Con ${it.companions.map(c => c.name).join(", ")}</span>
+                <span class="spotlight-shared-text">Con ${escapeHtmlSafe(it.companions.map(c => c.name).join(", "))}</span>
               </div>`
             : `<span class="spotlight-solo-tag">Aporte individual</span>`;
 
@@ -3356,11 +3905,11 @@ function renderEquityMemberSpotlight(membersWithScore = []) {
               <div class="spotlight-item-icon">${getItemVisualIconSvg(it.name, it.kind)}</div>
               <div class="spotlight-item-body">
                 <div class="spotlight-item-top">
-                  <span class="spotlight-item-cat">${it.kindLabel}</span>
+                  <span class="spotlight-item-cat">${escapeHtmlSafe(it.kindLabel)}</span>
                   <span class="spotlight-item-cost">~$${it.myShareCost} MXN</span>
                 </div>
-                <strong class="spotlight-item-name">${it.name}</strong>
-                <span class="spotlight-item-context">${it.context}${it.qtyHint ? ` &bull; ${it.qtyHint}` : ""}</span>
+                <strong class="spotlight-item-name">${escapeHtmlSafe(it.name)}</strong>
+                <span class="spotlight-item-context">${escapeHtmlSafe(it.context)}${it.qtyHint ? ` &bull; ${escapeHtmlSafe(it.qtyHint)}` : ""}</span>
                 <div class="spotlight-item-foot">${companionsHtml}</div>
               </div>
             </div>
@@ -3372,7 +3921,7 @@ function renderEquityMemberSpotlight(membersWithScore = []) {
           <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
         </div>
         <div>
-          <strong>${user.name} aún no aparta ningún insumo</strong>
+          <strong>${escapeHtmlSafe(user.name)} aún no aparta ningún insumo</strong>
           <p>Puede elegir comida, dinámicas o básicos en las secciones de abajo pulsando <em>&ldquo;Yo lo llevo&rdquo;</em>.</p>
         </div>
       </div>`;
@@ -3384,15 +3933,15 @@ function renderEquityMemberSpotlight(membersWithScore = []) {
         <div class="spotlight-avatar-lg">${renderRobotSVG(user.robot, null, null, true)}</div>
         <div class="spotlight-id-meta">
           <div class="spotlight-name-row">
-            <h3 class="spotlight-name">${user.name}${isMe ? " (Tú)" : ""}</h3>
+            <h3 class="spotlight-name">${escapeHtmlSafe(user.name)}${isMe ? " (Tú)" : ""}</h3>
             <span class="attendance-badge ${attInfo.cls}">${attInfo.label}</span>
-            <span class="spotlight-tier-pill ${tierClass}">${badgeText}</span>
+            <span class="spotlight-tier-pill ${tierClass}">${escapeHtmlSafe(badgeText)}</span>
             ${detail.isVIP ? '<span class="avatar-vip-badge" style="position:static; display:inline-block;">VIP</span>' : ""}
           </div>
           <div class="spotlight-sub-pills">
             <span class="spotlight-meta-chip">
               <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M5 17h14v-5l-2-5H7l-2 5v5z"/><circle cx="7.5" cy="17.5" r="1.5"/><circle cx="16.5" cy="17.5" r="1.5"/></svg>
-              ${detail.transport}
+              ${escapeHtmlSafe(detail.transport)}
             </span>
             <span class="spotlight-meta-chip is-cost">
               Gasto estimado: <strong>~$${detail.myTotalCost} MXN</strong> (prom. ~$${detail.fairAvgCost})
@@ -3405,7 +3954,7 @@ function renderEquityMemberSpotlight(membersWithScore = []) {
       </div>
 
       <div class="spotlight-controls">
-        ${isMe ? `<button type="button" class="btn btn-secondary btn-sm" onclick="openModal('modalUserSummary')">Mi resumen / WhatsApp</button>` : ""}
+        ${isMe ? `<button type="button" class="btn btn-secondary btn-sm" onclick="openModal('modalUserSummary')">Mi resumen</button>` : ""}
         <button type="button" class="spotlight-nav-btn" onclick="stepEquityMemberSpotlight(-1)" title="Persona anterior" aria-label="Persona anterior">&lsaquo;</button>
         <button type="button" class="spotlight-nav-btn" onclick="stepEquityMemberSpotlight(1)" title="Siguiente persona" aria-label="Siguiente persona">&rsaquo;</button>
         <button type="button" class="spotlight-close-btn" onclick="toggleEquityMemberSpotlight('${(user.email || "").replace(/'/g, "\\'")}')" title="Cerrar resumen" aria-label="Cerrar resumen">&times;</button>
@@ -3497,7 +4046,7 @@ function renderEquityBoard() {
       <button type="button" class="eq-kpi-chip is-action" onclick="currentUser ? openModal('modalUserSummary') : openModal('modalAuth')" title="Ver tu balance estimado">
         <span>Promedio est.</span><strong>~$${avgCost} MXN</strong>
       </button>
-      <button type="button" class="eq-kpi-chip is-action ${missingSlots > 0 ? "is-alert" : "is-done"}" onclick="setAdditionalsFilter('missing'); jumpToSection('additionalsSection')">
+      <button type="button" class="eq-kpi-chip is-action ${missingSlots > 0 ? "is-alert" : "is-done"}" onclick="setBringFilter('missing'); setActiveMainTab('tab-bring');">
         <span>${missingSlots > 0 ? "Por cubrir" : "Todo cubierto"}</span>
         <strong>${missingSlots > 0 ? `${missingSlots} cupos →` : "100%"}</strong>
       </button>
@@ -3590,7 +4139,7 @@ function setAgendaBoardView(view) {
       btn.classList.toggle("active", btn.getAttribute("data-board-view") === agendaBoardView);
     });
   }
-  renderAgendaBoards();
+  renderDecideBoard();
 }
 
 function toggleActivitiesGuideDrawer() {
@@ -3608,7 +4157,7 @@ let itemResponsibilityFilter = "all"; // "all" | "unclaimed" | "mine"
 
 function setResponsibilityFilter(mode = "all") {
   if (mode === "unclaimed" || mode === "mine") {
-    if (typeof setPlanSubView === "function") setPlanSubView("bring");
+    setActiveMainTab("tab-bring");
     if (typeof setBringFilter === "function") setBringFilter(mode === "mine" ? "mine" : "missing");
     return;
   }
@@ -3616,7 +4165,7 @@ function setResponsibilityFilter(mode = "all") {
 }
 
 function renderAgendaBoards() {
-  if (typeof renderChronologicalBoard === "function" && renderChronologicalBoard()) {
+  if (typeof renderDecideBoard === "function" && renderDecideBoard()) {
     return;
   }
   const foodContainer = document.getElementById("foodBoardContainer");
@@ -3856,6 +4405,7 @@ function toggleClaimAdditional(addId) {
     (c.name && c.name.toLowerCase() === myName)
   );
 
+  let didClaim = false;
   if (existingIdx !== -1) {
     claimers.splice(existingIdx, 1);
     syncItemClaimFields(item, claimers);
@@ -3863,6 +4413,7 @@ function toggleClaimAdditional(addId) {
   } else if (claimers.length < targetQty) {
     claimers.push({ name: currentUser.name, email: currentUser.email });
     syncItemClaimFields(item, claimers);
+    didClaim = true;
     showToast(`${currentUser.name} lleva: ${item.name}`);
   } else {
     const allMet = additionalsList.every(a => getItemClaimers(a).length >= Math.max(1, Number(a.targetQty) || 1));
@@ -3872,11 +4423,15 @@ function toggleClaimAdditional(addId) {
     }
     claimers.push({ name: currentUser.name, email: currentUser.email });
     syncItemClaimFields(item, claimers);
+    didClaim = true;
     showToast(`${currentUser.name} se sumó a: ${item.name}`);
   }
 
   saveState();
   renderAll();
+  if (didClaim) {
+    triggerReactiveButton(`[data-claim-key="add:${addId}"]`, "pop");
+  }
 }
 
 function addCustomAdditional(e) {
@@ -4623,6 +5178,7 @@ function toggleClaimItem(collabId, itemId) {
     (c.name && c.name.toLowerCase() === myName)
   );
 
+  let didClaim = false;
   if (existingIdx !== -1) {
     claimers.splice(existingIdx, 1);
     syncItemClaimFields(item, claimers);
@@ -4630,6 +5186,7 @@ function toggleClaimItem(collabId, itemId) {
   } else if (claimers.length === 0) {
     claimers.push({ name: currentUser.name, email: currentUser.email });
     syncItemClaimFields(item, claimers);
+    didClaim = true;
     showToast(`${currentUser.name} se encarga de: ${item.name}`);
   } else {
     const allCovered = collab.items.every(i => getItemClaimers(i).length > 0);
@@ -4639,11 +5196,15 @@ function toggleClaimItem(collabId, itemId) {
     }
     claimers.push({ name: currentUser.name, email: currentUser.email });
     syncItemClaimFields(item, claimers);
+    didClaim = true;
     showToast(`${currentUser.name} se sumó a: ${item.name}`);
   }
 
   saveState();
   renderAll();
+  if (didClaim) {
+    triggerReactiveButton(`[data-claim-key="collab:${collabId}:${itemId}"]`, "pop");
+  }
 }
 
 function addCustomSubItem(e, collabId) {
@@ -5338,21 +5899,101 @@ function setupEventListeners() {
     btn.onclick = () => switchTab(btn.dataset.tab);
   });
 
-  document.getElementById("btnOpenAuthModal").onclick = () => {
-    if (currentUser) {
-      renderMySummary();
-      localStorage.setItem("posada_summary_seen_v1", "1");
-      renderSessionHeader();
-      openModal("modalUserSummary");
+  const btnOpenAuth = document.getElementById("btnOpenAuthModal");
+  if (btnOpenAuth) {
+    btnOpenAuth.onclick = () => {
+      if (currentUser) {
+        renderMySummary();
+        localStorage.setItem("posada_summary_seen_v1", "1");
+        renderHeaderMiniProfile();
+        openModal("modalUserSummary");
+        return;
+      }
+      const errEl = document.getElementById("authErrorMsg");
+      const okEl = document.getElementById("authSuccessMsg");
+      if (errEl) errEl.style.display = "none";
+      if (okEl) okEl.style.display = "none";
+      checkAuthDeduplication();
+      openModal("modalAuth");
+    };
+  }
+
+  const expCategoryEl = document.getElementById("expenseCategorySelect");
+  const syncExpenseCategoryAuto = () => {
+    if (!expCategoryEl || expCategoryEl.dataset.manual === "1") return;
+    const linkedEl = document.getElementById("expenseLinkedItemSelect");
+    const titleEl = document.getElementById("expenseTitleInput");
+    const opt = linkedEl && linkedEl.selectedIndex >= 0 ? linkedEl.options[linkedEl.selectedIndex] : null;
+    const optCat = opt && opt.value ? (opt.getAttribute("data-category") || "") : "";
+    if (optCat) {
+      expCategoryEl.value = optCat;
       return;
     }
-    const errEl = document.getElementById("authErrorMsg");
-    const okEl = document.getElementById("authSuccessMsg");
-    if (errEl) errEl.style.display = "none";
-    if (okEl) okEl.style.display = "none";
-    checkAuthDeduplication();
-    openModal("modalAuth");
+    const rawTitle = titleEl ? titleEl.value.trim() : "";
+    if (rawTitle) {
+      expCategoryEl.value = classifyUnifiedCategorySafe(rawTitle);
+    } else {
+      expCategoryEl.value = "auto";
+    }
   };
+
+  if (expCategoryEl && !expCategoryEl.dataset.wired) {
+    expCategoryEl.dataset.wired = "1";
+    expCategoryEl.addEventListener("change", () => {
+      if (expCategoryEl.value === "auto") {
+        expCategoryEl.dataset.manual = "";
+        syncExpenseCategoryAuto();
+      } else {
+        expCategoryEl.dataset.manual = "1";
+      }
+    });
+  }
+
+  const linkedSelectEl = document.getElementById("expenseLinkedItemSelect");
+  if (linkedSelectEl && !linkedSelectEl.dataset.wired) {
+    linkedSelectEl.dataset.wired = "1";
+    linkedSelectEl.addEventListener("change", () => {
+      const opt = linkedSelectEl.options[linkedSelectEl.selectedIndex];
+      const titleEl = document.getElementById("expenseTitleInput");
+      const amountEl = document.getElementById("expenseAmountInput");
+      if (!opt || !opt.value) {
+        if (titleEl && titleEl.dataset.autofilled === "1") {
+          titleEl.value = "";
+          titleEl.dataset.autofilled = "";
+        }
+        if (amountEl && amountEl.dataset.autofilled === "1") {
+          amountEl.value = "";
+          amountEl.dataset.autofilled = "";
+        }
+        syncExpenseCategoryAuto();
+        return;
+      }
+      const optTitle = opt.getAttribute("data-title") || "";
+      const optAmount = Number(opt.getAttribute("data-amount") || 0);
+      if (titleEl && optTitle && (!titleEl.value.trim() || titleEl.dataset.autofilled === "1")) {
+        titleEl.value = optTitle;
+        titleEl.dataset.autofilled = "1";
+      }
+      if (amountEl && optAmount > 0 && (!amountEl.value.trim() || amountEl.dataset.autofilled === "1")) {
+        amountEl.value = String(Math.round(optAmount));
+        amountEl.dataset.autofilled = "1";
+      }
+      syncExpenseCategoryAuto();
+    });
+  }
+  const expTitleInp = document.getElementById("expenseTitleInput");
+  if (expTitleInp && !expTitleInp.dataset.wired) {
+    expTitleInp.dataset.wired = "1";
+    expTitleInp.addEventListener("input", () => {
+      expTitleInp.dataset.autofilled = "";
+      syncExpenseCategoryAuto();
+    });
+  }
+  const expAmtInp = document.getElementById("expenseAmountInput");
+  if (expAmtInp && !expAmtInp.dataset.wired) {
+    expAmtInp.dataset.wired = "1";
+    expAmtInp.addEventListener("input", () => { expAmtInp.dataset.autofilled = ""; });
+  }
 
   // Escuchar tipeo en email para detectar coincidencias con personajes existentes
   const emailInput = document.getElementById("authInputEmail");
@@ -5482,12 +6123,7 @@ function setupEventListeners() {
 
   // Pestañas de anatomía del robot
   document.querySelectorAll("#anatomyTabs .anatomy-pill").forEach(btn => {
-    btn.onclick = () => {
-      document.querySelectorAll("#anatomyTabs .anatomy-pill").forEach(b => b.classList.remove("active"));
-      btn.classList.add("active");
-      activePart = btn.dataset.part;
-      renderRobotStudio();
-    };
+    btn.onclick = () => selectStudioPart(btn.dataset.part);
   });
 
   document.getElementById("studioNameInput").addEventListener("input", (e) => {
@@ -5499,19 +6135,26 @@ function setupEventListeners() {
     }
   });
 
-  // Mezclar al azar con diseños Bottts reales
+  // Mezclar al azar con todo el catálogo Bottts expandido
   document.getElementById("btnRandomRobot").onclick = () => {
     if (editingTarget !== "pusio" && !requireAuth()) return;
     const hue = Math.floor(Math.random() * 360);
-    const newCfg = createBotConfig(
-      hue,
-      Math.floor(Math.random() * 6),
-      Math.floor(Math.random() * 14),
-      Math.floor(Math.random() * 9),
-      Math.floor(Math.random() * 9),
-      Math.floor(Math.random() * 7),
-      Math.floor(Math.random() * 4)
-    );
+    const pick = (arr, allowNone = true) => {
+      const list = Array.isArray(arr) ? (allowNone ? arr : arr.filter(x => x !== "none")) : [];
+      if (list.length === 0) return "none";
+      return list[Math.floor(Math.random() * list.length)];
+    };
+    const newCfg = createBotConfig(hue, 0, 0, 0, 0, 0, 0);
+    newCfg.face.shape = pick(CATALOG_KEYS.face, false);
+    newCfg.eyes.shape = pick(CATALOG_KEYS.eyes, false);
+    newCfg.mouth.shape = pick(CATALOG_KEYS.mouth, true);
+    newCfg.top.shape = pick(CATALOG_KEYS.top, true);
+    newCfg.sides.shape = pick(CATALOG_KEYS.sides, true);
+    newCfg.texture.shape = pick(CATALOG_KEYS.texture, true);
+    newCfg.bg.shape = pick(CATALOG_KEYS.bg, false);
+    if (Math.random() < 0.45) {
+      newCfg.accessory.shape = pick(CATALOG_KEYS.accessory, true);
+    }
     if (editingTarget === "pusio") {
       pusioRobot = newCfg;
     } else {
@@ -5694,41 +6337,7 @@ window.addEventListener("keydown", (e) => {
 let activeMobileTab = "tab-pusio";
 
 function setupMobileTabs() {
-  const tabs = document.querySelectorAll(".mobile-tab-btn");
-  if (!tabs.length) return;
-
-  function switchMobileTab(tabKey) {
-    activeMobileTab = tabKey;
-
-    // Actualizar clase en el body para control de visibilidad CSS
-    document.body.classList.toggle("mobile-tab-is-pusio", tabKey === "tab-pusio");
-
-    // Actualizar botones de pestaña
-    tabs.forEach(btn => {
-      btn.classList.toggle("active", btn.dataset.mobileTab === tabKey);
-    });
-
-    // Actualizar paneles correspondientes
-    document.querySelectorAll("[data-mobile-pane]").forEach(pane => {
-      const match = pane.getAttribute("data-mobile-pane") === tabKey;
-      pane.classList.toggle("mobile-active", match);
-    });
-
-    // Si se selecciona la pestaña Planes, asegurar scroll hacia la sección de planes
-    if (tabKey === "tab-agenda") {
-      const agendaEl = document.getElementById("mainAgendaSection");
-      if (agendaEl) agendaEl.scrollIntoView({ behavior: "smooth", block: "start" });
-    }
-  }
-
-  tabs.forEach(btn => {
-    btn.onclick = () => {
-      switchMobileTab(btn.dataset.mobileTab);
-    };
-  });
-
-  // Activar pestaña inicial si estamos en resolución móvil
-  switchMobileTab("tab-pusio");
+  // No-op: la navegación principal unificada de 6 pestañas cubre escritorio y móvil
 }
 
 function showToast(msg, actionLabel = null, actionCallback = null, duration = 2600) {
@@ -5773,6 +6382,12 @@ function openModal(id) {
     el.classList.remove("hidden");
     const box = el.querySelector(".modal-box");
     if (box) box.scrollTop = 0;
+    if (id === "modalRobotStudio") {
+      setTimeout(() => {
+        const r = getEditingRobot();
+        if (r && r[activePart]) syncWheelAndSliders(r[activePart][activeColorChannel]);
+      }, 0);
+    }
   }
   syncModalBodyScrollLock();
 }
@@ -5839,9 +6454,13 @@ function confirmDiscardAndCloseStudio() {
 // CONCURSO DE PERSONALIZACIÓN DE PUS.IO (VOTACIONES & RECOMPENSAS APRENDIDAS)
 // ==========================================================================
 function openPusioContestModal() {
+  setActiveMainTab("tab-group");
   renderContestRewards();
   renderContestSubmissions();
-  openModal("modalPusioContest");
+  const contestSec = document.getElementById("pusioContestSection");
+  if (contestSec) {
+    setTimeout(() => contestSec.scrollIntoView({ behavior: "smooth", block: "start" }), 60);
+  }
 }
 
 function normalizeRewardIdeas() {
@@ -5898,16 +6517,17 @@ function renderContestRewards() {
     const isOwner = Boolean(myEmail && idea.authorEmail && idea.authorEmail.toLowerCase() === myEmail);
     const canDelete = Boolean(admin || isOwner);
 
+    const safeIdeaId = escapeHtmlSafe(String(idea.id || "").replace(/\\/g, "\\\\").replace(/'/g, "\\'"));
     const chip = document.createElement("div");
     chip.className = `contest-reward-chip ${hasVoted ? 'is-voted' : ''}`;
     chip.innerHTML = `
       <span class="reward-chip-dot"></span>
-      <span class="reward-chip-text">${idea.text}</span>
+      <span class="reward-chip-text">${escapeHtmlSafe(idea.text)}</span>
       <div class="reward-chip-actions">
-        <button type="button" class="reward-vote-btn ${hasVoted ? 'active' : ''}" onclick="voteRewardIdea('${idea.id}')" title="Votar por este premio">
+        <button type="button" class="reward-vote-btn ${hasVoted ? 'active' : ''}" onclick="voteRewardIdea('${safeIdeaId}')" title="Votar por este premio">
           &#128077; ${votes.length}
         </button>
-        ${canDelete ? `<button type="button" class="reward-del-btn" onclick="deleteRewardIdea('${idea.id}')" title="Eliminar premio">&times;</button>` : ''}
+        ${canDelete ? `<button type="button" class="reward-del-btn" onclick="deleteRewardIdea('${safeIdeaId}')" title="Eliminar premio">&times;</button>` : ''}
       </div>
     `;
     container.appendChild(chip);
@@ -6097,18 +6717,44 @@ function deleteContestSubmission(subId) {
 }
 
 function renderContestSubmissions() {
+  const podiumEl = document.getElementById("contestPodium");
   const grid = document.getElementById("contestSubmissionsGrid");
   const countBadge = document.getElementById("contestSubmissionsCount");
-  if (!grid) return;
 
-  const list = pusioContest.submissions || [];
+  const list = (pusioContest && Array.isArray(pusioContest.submissions)) ? pusioContest.submissions : [];
   if (countBadge) {
     countBadge.textContent = `${list.length} propuesta${list.length === 1 ? '' : 's'}`;
   }
 
+  // Ordenar por votos descendente
+  const sorted = [...list].sort((a, b) => (b.votesCount || 0) - (a.votesCount || 0));
+
+  if (podiumEl) {
+    if (sorted.length === 0) {
+      podiumEl.innerHTML = `<div class="contest-empty-box">Personaliza a Pus.io y postula el primer dise&ntilde;o para inaugurar el podio Top 3.</div>`;
+    } else {
+      const top3 = sorted.slice(0, 3);
+      podiumEl.innerHTML = top3.map((sub, rank) => {
+        const votes = Number(sub.votesCount) || 0;
+        const badgeLabel = rank === 0 && votes > 0 ? "#1 · Líder" : `#${rank + 1}`;
+        const svgIcon = renderRobotSVG(sub.robot, null, null, true);
+        return `
+          <article class="podium-card podium-rank-${rank + 1}">
+            <span class="podium-rank-badge">${badgeLabel}</span>
+            <div class="podium-avatar">${svgIcon}</div>
+            <strong class="contest-card-author">${escapeHtmlSafe(sub.authorName || "Invitado")}</strong>
+            <span class="contest-votes-count">${votes} voto${votes === 1 ? "" : "s"}</span>
+          </article>
+        `;
+      }).join("");
+    }
+  }
+
+  if (!grid) return;
+
   grid.innerHTML = "";
 
-  if (list.length === 0) {
+  if (sorted.length === 0) {
     grid.innerHTML = `
       <div class="contest-empty-box">
         <p>Aún no hay propuestas registradas. Personaliza tu versión de Pus.io y sé el primero en postularla.</p>
@@ -6117,14 +6763,13 @@ function renderContestSubmissions() {
     return;
   }
 
-  // Ordenar por votos descendente
-  const sorted = [...list].sort((a, b) => (b.votesCount || 0) - (a.votesCount || 0));
-  const userVoteId = currentUser ? pusioContest.votes[(currentUser.email || "").toLowerCase()] : null;
+  const votesMap = (pusioContest && pusioContest.votes) || {};
+  const userVoteId = currentUser ? votesMap[(currentUser.email || "").toLowerCase()] : null;
 
   sorted.forEach((sub, rank) => {
     const isVotedByMe = userVoteId === sub.id;
-    const isLeader = rank === 0 && sub.votesCount > 0;
-    const isMySubmission = currentUser && currentUser.email.toLowerCase() === sub.authorEmail.toLowerCase();
+    const isLeader = rank === 0 && (sub.votesCount || 0) > 0;
+    const isMySubmission = currentUser && (currentUser.email || "").toLowerCase() === (sub.authorEmail || "").toLowerCase();
     const isAdmin = currentUser && ((currentUser.email || "").toLowerCase() === "titorvc08@gmail.com" || (currentUser.name || "").toLowerCase() === "tito");
     const canDeleteSub = Boolean(isMySubmission || isAdmin);
 
@@ -6140,7 +6785,7 @@ function renderContestSubmissions() {
         ${svgIcon}
       </div>
       <div class="contest-card-body">
-        <span class="contest-card-author">Por ${sub.authorName}${isMySubmission ? ' (Tú)' : ''}</span>
+        <span class="contest-card-author">Por ${escapeHtmlSafe(sub.authorName)}${isMySubmission ? ' (Tú)' : ''}</span>
         <span class="contest-votes-count">${sub.votesCount || 0} voto${(sub.votesCount || 0) === 1 ? '' : 's'}</span>
       </div>
       <button type="button" class="btn btn-sm ${isVotedByMe ? 'btn-pusio' : 'btn-secondary'}" onclick="votePusioDesign(${sub.id})">
@@ -6279,11 +6924,12 @@ function toggleVoteCollab(collabId) {
   if (downIdx >= 0) collab.downvotes.splice(downIdx, 1);
 
   const idx = collab.votes.findIndex(v => String(v).toLowerCase() === emailLow);
+  const isPositiveVote = idx < 0;
   if (idx >= 0) {
     collab.votes.splice(idx, 1);
     showToast(`Quitaste tu voto a favor de "${collab.title}"`);
   } else {
-    collab.votes.push(currentUser.email);
+    collab.votes.push(emailLow);
     const { approve } = getDecisionVoteThresholds();
     if (collab.decisionStatus !== "confirmed" && collab.votes.length >= approve) {
       collab.decisionStatus = "confirmed";
@@ -6292,8 +6938,13 @@ function toggleVoteCollab(collabId) {
       showToast(`Voto a favor (${collab.votes.length}/${approve}) en "${collab.title}"`);
     }
   }
+  sanitizeActivityVotes(collab);
   saveState();
   renderAll();
+  if (isPositiveVote) {
+    openActivityDetailDrawer(collab.id, { focusItems: true });
+    triggerReactiveButton(`[data-vote-collab-id="${collab.id}"]`, "pop");
+  }
 }
 
 function toggleDownvoteCollab(collabId) {
@@ -6350,16 +7001,26 @@ function addExpenseRecord(e) {
   const titleEl = document.getElementById("expenseTitleInput");
   const amountEl = document.getElementById("expenseAmountInput");
   const typeEl = document.getElementById("expenseTypeSelect");
+  const catEl = document.getElementById("expenseCategorySelect");
+  const linkedEl = document.getElementById("expenseLinkedItemSelect");
   const notesEl = document.getElementById("expenseNotesInput");
 
   const title = titleEl ? titleEl.value.trim() : "";
   const amount = amountEl ? Number(amountEl.value) : 0;
   const type = (typeEl && typeEl.value === "personal") ? "personal" : "community";
+  const linkedItemId = linkedEl && linkedEl.value ? linkedEl.value.trim() : "";
   const notes = notesEl ? notesEl.value.trim() : "";
 
   if (!title || !Number.isFinite(amount) || amount <= 0) {
     showToast("Ingresa un concepto y un monto válido mayor a $0.");
     return;
+  }
+
+  let categoryKey = catEl && catEl.value && catEl.value !== "auto" ? catEl.value.trim() : "";
+  if (!categoryKey) {
+    const opt = linkedEl && linkedEl.selectedIndex >= 0 ? linkedEl.options[linkedEl.selectedIndex] : null;
+    const optCat = opt && opt.value ? (opt.getAttribute("data-category") || "") : "";
+    categoryKey = optCat || classifyUnifiedCategorySafe(title);
   }
 
   if (!Array.isArray(expensesList)) expensesList = [];
@@ -6368,14 +7029,27 @@ function addExpenseRecord(e) {
     title,
     amount: Math.round(amount),
     type,
+    categoryKey,
     paidByEmail: currentUser.email,
     paidByName: currentUser.name,
     notes,
+    linkedItemId: linkedItemId || null,
     createdAt: Date.now()
   });
 
-  if (titleEl) titleEl.value = "";
-  if (amountEl) amountEl.value = "";
+  if (titleEl) {
+    titleEl.value = "";
+    titleEl.dataset.autofilled = "";
+  }
+  if (amountEl) {
+    amountEl.value = "";
+    amountEl.dataset.autofilled = "";
+  }
+  if (catEl) {
+    catEl.value = "auto";
+    catEl.dataset.manual = "";
+  }
+  if (linkedEl) linkedEl.value = "";
   if (notesEl) notesEl.value = "";
 
   saveState();
@@ -6400,22 +7074,112 @@ function deleteExpenseRecord(expId) {
   showToast("Gasto eliminado");
 }
 
+const ORGANIZER_DEFAULT_AURA_HEX = "#0EA5E9"; // Reservado exclusivamente para el organizador (--org-azure)
+const AURA_COLOR_MIN_DISTANCE = 48;
+
 const USER_AURA_PALETTE = [
   { hex: "#D4A017", rgb: "212, 160, 23",  name: "Dorado Brillante" },
-  { hex: "#0EA5E9", rgb: "14, 165, 233",  name: "Celeste" },
   { hex: "#10B981", rgb: "16, 185, 129",  name: "Esmeralda" },
-  { hex: "#F59E0B", rgb: "245, 158, 11",  name: "Ámbar" },
+  { hex: "#EA580C", rgb: "234, 88, 12",   name: "Terracota" },
   { hex: "#6366F1", rgb: "99, 102, 241",  name: "Índigo" },
   { hex: "#F43F5E", rgb: "244, 63, 94",   name: "Coral" },
-  { hex: "#8B5CF6", rgb: "139, 92, 246",  name: "Violeta" },
-  { hex: "#06B6D4", rgb: "6, 182, 212",   name: "Cian" },
-  { hex: "#EA580C", rgb: "234, 88, 12",   name: "Terracota" },
-  { hex: "#16A34A", rgb: "22, 163, 74",   name: "Salvia" },
+  { hex: "#9333EA", rgb: "147, 51, 234",  name: "Púrpura" },
+  { hex: "#166534", rgb: "22, 101, 52",   name: "Bosque" },
   { hex: "#D946EF", rgb: "217, 70, 239",  name: "Orquídea" },
-  { hex: "#2563EB", rgb: "37, 99, 235",   name: "Zafiro" },
-  { hex: "#E11D48", rgb: "225, 29, 72",   name: "Carmín" },
-  { hex: "#0D9488", rgb: "13, 148, 136",  name: "Jade" }
+  { hex: "#1D4ED8", rgb: "29, 78, 216",   name: "Zafiro" },
+  { hex: "#991B1B", rgb: "153, 27, 27",   name: "Granate" },
+  { hex: "#0F766E", rgb: "15, 118, 110",  name: "Jade" },
+  { hex: "#84CC16", rgb: "132, 204, 22",  name: "Lima" },
+  { hex: "#EC4899", rgb: "236, 72, 153",  name: "Fucsia" },
+  { hex: "#B45309", rgb: "180, 83, 9",    name: "Ámbar" },
+  { hex: "#475569", rgb: "71, 85, 105",   name: "Pizarra" },
+  { hex: "#0369A1", rgb: "3, 105, 161",   name: "Océano" }
 ];
+
+function hexToRgbTuple(rawHex) {
+  const m = String(rawHex || "").trim().match(/^#?([0-9a-fA-F]{6})$/);
+  if (!m) return null;
+  return [
+    parseInt(m[1].slice(0, 2), 16),
+    parseInt(m[1].slice(2, 4), 16),
+    parseInt(m[1].slice(4, 6), 16)
+  ];
+}
+
+function colorRgbDistance(hexA, hexB) {
+  const a = hexToRgbTuple(hexA);
+  const b = hexToRgbTuple(hexB);
+  if (!a || !b) return Infinity;
+  return Math.sqrt((a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2 + (a[2] - b[2]) ** 2);
+}
+
+function isColorTooCloseToUsed(candidateHex, usedHexList) {
+  const cand = String(candidateHex || "").toUpperCase();
+  for (let i = 0; i < usedHexList.length; i++) {
+    const used = String(usedHexList[i] || "").toUpperCase();
+    if (!used) continue;
+    if (cand === used || colorRgbDistance(cand, used) < AURA_COLOR_MIN_DISTANCE) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function resolveUniqueMemberAuraColors(attendees = []) {
+  const list = Array.isArray(attendees) ? attendees : [];
+  const resolved = {};
+  const usedHexes = [ORGANIZER_DEFAULT_AURA_HEX];
+
+  const keyOf = (u, idx) => (u && u.email ? String(u.email).trim().toLowerCase() : `__idx_${(u && u.id) ?? idx}`);
+
+  // 1. Organizador primero: NUNCA cambiar su color existente; default #0EA5E9 si no tiene
+  list.forEach((u, idx) => {
+    if (!u || !isOrganizerEmail(u.email)) return;
+    const raw = u.auraColor ? String(u.auraColor).trim() : "";
+    const valid = /^#?[0-9a-fA-F]{6}$/.test(raw)
+      ? (`#${raw.replace(/^#/, "").toUpperCase()}`)
+      : ORGANIZER_DEFAULT_AURA_HEX;
+    resolved[keyOf(u, idx)] = valid;
+    if (!usedHexes.includes(valid)) usedHexes.push(valid);
+  });
+
+  // 2. No-organizadores con color válido y sin colisión conservan su elección
+  const unassigned = [];
+  list.forEach((u, idx) => {
+    if (!u || isOrganizerEmail(u.email)) return;
+    const k = keyOf(u, idx);
+    const raw = u.auraColor ? String(u.auraColor).trim() : "";
+    const cand = /^#?[0-9a-fA-F]{6}$/.test(raw) ? `#${raw.replace(/^#/, "").toUpperCase()}` : "";
+    if (cand && !isColorTooCloseToUsed(cand, usedHexes)) {
+      resolved[k] = cand;
+      usedHexes.push(cand);
+    } else {
+      unassigned.push({ u, idx, k });
+    }
+  });
+
+  // 3. Asignar colores únicos de la paleta de 16 (con fallback HSL determinista si > 16)
+  let hslStep = 0;
+  unassigned.forEach(({ k }) => {
+    const poolMatch = USER_AURA_PALETTE.find(c => !isColorTooCloseToUsed(c.hex, usedHexes));
+    let chosen = poolMatch ? poolMatch.hex.toUpperCase() : "";
+    if (!chosen) {
+      for (let guard = 0; guard < 120; guard++) {
+        const hue = Math.round(((hslStep++) * 137.508) % 360);
+        const candHex = hslToHex({ h: hue, s: 74, l: 46 });
+        if (!isColorTooCloseToUsed(candHex, usedHexes)) {
+          chosen = candHex;
+          break;
+        }
+      }
+      if (!chosen) chosen = hslToHex({ h: (hslStep * 29) % 360, s: 72, l: 46 });
+    }
+    resolved[k] = chosen;
+    usedHexes.push(chosen);
+  });
+
+  return resolved;
+}
 
 function parseHexColorToAura(rawHex, fallbackName = "Personalizado") {
   const m = String(rawHex || "").trim().match(/^#?([0-9a-fA-F]{6})$/);
@@ -6425,42 +7189,82 @@ function parseHexColorToAura(rawHex, fallbackName = "Personalizado") {
   const g = parseInt(m[1].slice(2, 4), 16);
   const b = parseInt(m[1].slice(4, 6), 16);
   const luminance = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
-  // Si el usuario elige blanco brillante / tono muy claro, mantener texto legible en platino oscuro
   const textHex = luminance > 0.78 ? "#52525B" : hex;
-  const preset = USER_AURA_PALETTE.find(c => c.hex.toUpperCase() === hex);
+  const preset = hex === ORGANIZER_DEFAULT_AURA_HEX
+    ? { name: "Celeste Organizador" }
+    : USER_AURA_PALETTE.find(c => c.hex.toUpperCase() === hex);
   return { hex, rgb: `${r}, ${g}, ${b}`, textHex, name: preset ? preset.name : fallbackName };
 }
 
-function getUserAuraColor(user) {
-  if (!user) return parseHexColorToAura(USER_AURA_PALETTE[0].hex);
+function getUserAuraColor(user, resolvedMap = null) {
+  if (!user) return parseHexColorToAura(ORGANIZER_DEFAULT_AURA_HEX, "Celeste Organizador");
+  if (isOrganizerEmail(user.email)) {
+    const orgHex = (user.auraColor && /^#?[0-9a-fA-F]{6}$/.test(String(user.auraColor).trim()))
+      ? `#${String(user.auraColor).trim().replace(/^#/, "").toUpperCase()}`
+      : ORGANIZER_DEFAULT_AURA_HEX;
+    return parseHexColorToAura(orgHex, "Celeste Organizador");
+  }
+  const map = resolvedMap || resolveUniqueMemberAuraColors(attendeesList);
+  const key = user.email ? String(user.email).trim().toLowerCase() : `__idx_${user.id ?? 0}`;
+  const uniqueHex = map[key];
+  if (uniqueHex) {
+    const parsed = parseHexColorToAura(uniqueHex);
+    if (parsed) return parsed;
+  }
   if (user.auraColor) {
     const parsed = parseHexColorToAura(user.auraColor);
     if (parsed) return parsed;
   }
-  if (isOrganizerEmail(user.email)) return parseHexColorToAura(USER_AURA_PALETTE[0].hex);
-  const nonOrgUsers = (attendeesList || []).filter(u => !isOrganizerEmail(u.email));
-  const idx = nonOrgUsers.findIndex(u =>
-    (u.email && user.email && u.email.toLowerCase() === user.email.toLowerCase()) ||
-    String(u.id) === String(user.id)
-  );
-  const nonOrgIdx = idx >= 0 ? (idx % (USER_AURA_PALETTE.length - 1)) + 1 : 1;
-  const base = USER_AURA_PALETTE[nonOrgIdx] || USER_AURA_PALETTE[1];
-  return parseHexColorToAura(base.hex, base.name);
+  const fallback = USER_AURA_PALETTE[0];
+  return parseHexColorToAura(fallback.hex, fallback.name);
 }
 
 function setUserAuraColor(hex) {
   if (!requireAuth()) return;
   const parsed = parseHexColorToAura(hex);
-  if (!parsed) return;
+  if (!parsed) {
+    showToast("Ingresa un código HEX válido (ej. #10B981).");
+    return;
+  }
+
+  const myEmailLow = (currentUser.email || "").trim().toLowerCase();
+  const isMeOrg = isOrganizerEmail(myEmailLow);
+  const resolvedMap = resolveUniqueMemberAuraColors(attendeesList);
+
+  if (!isMeOrg) {
+    if (parsed.hex === ORGANIZER_DEFAULT_AURA_HEX || colorRgbDistance(parsed.hex, ORGANIZER_DEFAULT_AURA_HEX) < AURA_COLOR_MIN_DISTANCE) {
+      const orgUser = (attendeesList || []).find(u => isOrganizerEmail(u.email));
+      const orgName = orgUser ? orgUser.name : "el organizador";
+      showToast(`Ese color está reservado o es muy parecido al de ${orgName}. Elige otro.`);
+      return;
+    }
+  }
+
+  const others = attendeesList || [];
+  for (let i = 0; i < others.length; i++) {
+    const other = others[i];
+    if (!other) continue;
+    const otherEmail = (other.email || "").trim().toLowerCase();
+    if (otherEmail === myEmailLow || String(other.id) === String(currentUser.id)) continue;
+    const otherKey = otherEmail || `__idx_${other.id ?? i}`;
+    const otherHex = resolvedMap[otherKey] || (other.auraColor ? `#${String(other.auraColor).trim().replace(/^#/, "").toUpperCase()}` : "");
+    if (!otherHex) continue;
+    if (parsed.hex === otherHex || colorRgbDistance(parsed.hex, otherHex) < AURA_COLOR_MIN_DISTANCE) {
+      showToast(`Ese color ya lo usa o es muy parecido al de ${other.name}. Elige otro.`);
+      return;
+    }
+  }
+
   currentUser.auraColor = parsed.hex;
-  const target = (attendeesList || []).find(u => (u.email || "").toLowerCase() === currentUser.email.toLowerCase());
+  const target = (attendeesList || []).find(u => (u.email || "").toLowerCase() === myEmailLow);
   if (target) target.auraColor = parsed.hex;
   saveState();
   renderAll();
-  if (modalMemberSummaryEmail && modalMemberSummaryEmail === currentUser.email.toLowerCase()) {
+  if (modalMemberSummaryEmail && modalMemberSummaryEmail === myEmailLow) {
     renderMemberQuickModal();
   }
-  showToast(`Color de aura: ${parsed.name === "Personalizado" ? parsed.hex : parsed.name}`);
+  triggerReactiveButton(".aura-ring-avatar, .hex-wheel-swatch", "pulse");
+  showToast(`Color único guardado: ${parsed.name === "Personalizado" ? parsed.hex : parsed.name}`);
 }
 
 function buildAuraRingAvatarHtml(user, pct, auraHex, onClickAttr = "") {
@@ -6483,31 +7287,87 @@ function buildAuraRingAvatarHtml(user, pct, auraHex, onClickAttr = "") {
   `;
 }
 
-function buildAuraColorPickerHtml(activeHex) {
-  const safeHex = /^#[0-9a-fA-F]{6}$/.test(activeHex || "") ? activeHex.toUpperCase() : "#D4A017";
-  const quickPresets = [
-    { hex: "#D4A017", name: "Dorado Brillante" },
-    { hex: "#F8FAFC", name: "Blanco Brillante" },
-    { hex: "#0EA5E9", name: "Celeste" },
-    { hex: "#10B981", name: "Esmeralda" },
-    { hex: "#6366F1", name: "Índigo" },
-    { hex: "#F43F5E", name: "Coral" },
-    { hex: "#8B5CF6", name: "Violeta" }
-  ];
+function buildAuraColorPickerHtml(activeHex, ownerEmail = "") {
+  const safeHex = /^#[0-9a-fA-F]{6}$/.test(activeHex || "") ? activeHex.toUpperCase() : ORGANIZER_DEFAULT_AURA_HEX;
+  const myEmailLow = String(ownerEmail || (currentUser && currentUser.email) || "").trim().toLowerCase();
+  const resolvedMap = resolveUniqueMemberAuraColors(attendeesList);
+
+  const takenEntries = (attendeesList || [])
+    .map((u, idx) => {
+      if (!u) return null;
+      const em = (u.email || "").trim().toLowerCase();
+      if (em && myEmailLow && em === myEmailLow) return null;
+      const key = em || `__idx_${u.id ?? idx}`;
+      const hex = resolvedMap[key];
+      return hex ? { name: u.name, hex } : null;
+    })
+    .filter(Boolean);
+  if (!isOrganizerEmail(myEmailLow) && !takenEntries.some(e => e.hex === ORGANIZER_DEFAULT_AURA_HEX)) {
+    takenEntries.push({ name: "Organizador", hex: ORGANIZER_DEFAULT_AURA_HEX });
+  }
+
+  const availableSwatches = USER_AURA_PALETTE.filter(c => {
+    const hexUp = c.hex.toUpperCase();
+    return !takenEntries.some(e => e.hex === hexUp || colorRgbDistance(hexUp, e.hex) < AURA_COLOR_MIN_DISTANCE);
+  });
   return `
-    <div class="aura-color-picker-row">
-      <span class="aura-picker-label">Tu color</span>
-      <div class="aura-picker-controls">
-        <label class="aura-hex-circle-wrap" title="Elegir cualquier color HEX">
-          <input type="color" class="aura-hex-native" value="${safeHex}" onchange="setUserAuraColor(this.value)" aria-label="Selector de color HEX" />
-          <span class="aura-hex-ring" style="--picked-hex:${safeHex};"></span>
-          <span class="aura-hex-code">${safeHex}</span>
-        </label>
-        <div class="aura-picker-dots" role="radiogroup" aria-label="Colores rápidos">
-          ${quickPresets.map(c => {
-            const isSel = c.hex.toUpperCase() === safeHex;
-            return `<button type="button" class="aura-color-dot ${isSel ? "is-selected" : ""}" style="--dot-hex:${c.hex};" onclick="setUserAuraColor('${c.hex}')" title="${c.name}" aria-label="${c.name}" aria-checked="${isSel ? "true" : "false"}"></button>`;
-          }).join("")}
+    <div class="aura-picker-shell">
+      <div class="aura-color-picker-row">
+        <span class="aura-picker-label">Tu color único (${availableSwatches.length} disponibles + HEX libre)</span>
+        <div class="hex-picker-row">
+          <label class="hex-native-circle hex-wheel-swatch" style="--picked-hex:${safeHex};" title="Selector circular HEX libre (colores únicos)">
+            <input type="color" class="aura-hex-native" value="${safeHex}" onchange="setUserAuraColor(this.value)" aria-label="Selector circular de color HEX" />
+          </label>
+          <input type="text" class="hex-code-input" maxlength="7" value="${safeHex}" placeholder="#RRGGBB" spellcheck="false" aria-label="Código HEX" onchange="setUserAuraColor(this.value)" onkeydown="if(event.key==='Enter'){event.preventDefault(); setUserAuraColor(this.value);}" />
+        </div>
+      </div>
+      <div class="aura-picker-dots" role="radiogroup" aria-label="Paleta de colores disponibles">
+        ${availableSwatches.map(c => {
+          const hexUp = c.hex.toUpperCase();
+          const isSel = hexUp === safeHex;
+          return `<button type="button" class="aura-color-chip ${isSel ? "is-selected" : ""}" style="--dot-hex:${hexUp};" onclick="setUserAuraColor('${hexUp}')" title="${escapeHtmlSafe(c.name)}" aria-label="${escapeHtmlSafe(c.name)}" aria-checked="${isSel ? "true" : "false"}"></button>`;
+        }).join("")}
+      </div>
+    </div>
+  `;
+}
+
+function buildScoreBreakdownHtml(m) {
+  if (!m || !m.scoreBreakdown) return "";
+  const sb = m.scoreBreakdown;
+  const rows = [];
+  if (m.isHost || sb.hostPts > 0) rows.push({ label: "Casa (Anfitrión)", pts: sb.hostPts, max: 45 });
+  if (m.isOrganizer || sb.organizerPts > 0) rows.push({ label: "Organizador", pts: sb.organizerPts, max: 45 });
+  if (m.isDriver || sb.driverPts > 0) rows.push({ label: "Dar Coche (VIP)", pts: sb.driverPts, max: 30 });
+  rows.push({ label: "Aporte económico vs. cuota", pts: sb.economicPts, max: 50 });
+  rows.push({ label: "Equipo / Logística ($0)", pts: sb.logisticsPts, max: 20 });
+  rows.push({ label: "Decisiones (votos y propuestas)", pts: sb.participationPts, max: 20 });
+  rows.push({ label: "Asistencia confirmada", pts: sb.attendancePts, max: 10 });
+
+  const totalLabel = sb.rawSum > 100
+    ? `${sb.totalScore} / 100 pts (acumulado ${sb.rawSum})`
+    : `${sb.totalScore} / 100 pts`;
+
+  return `
+    <div class="subm-section">
+      <div class="subm-section-head">
+        <span>Desglose de puntaje</span>
+        <span>${sb.totalScore} / 100 pts</span>
+      </div>
+      <div class="score-breakdown-box">
+        ${rows.map(r => {
+          const fillPct = r.max > 0 ? Math.min(100, Math.round((r.pts / r.max) * 100)) : 0;
+          return `
+            <div class="score-breakdown-row">
+              <span class="score-breakdown-label">${escapeHtmlSafe(r.label)}</span>
+              <div class="score-breakdown-bar"><div class="score-breakdown-bar-fill" style="width:${fillPct}%;"></div></div>
+              <span class="score-breakdown-pts">+${r.pts}/${r.max}</span>
+            </div>
+          `;
+        }).join("")}
+        <div class="score-breakdown-total">
+          <span>Puntaje final</span>
+          <span>${escapeHtmlSafe(totalLabel)}</span>
         </div>
       </div>
     </div>
@@ -6571,10 +7431,24 @@ function getSuggestedTitlesForMember(m) {
   return out;
 }
 
+function getTitlesEngineContext(extra = {}) {
+  return {
+    attendees: attendeesList,
+    cars: carsList,
+    collaborations,
+    additionals: additionalsList,
+    expenses: expensesList,
+    pusioContest,
+    organizerEmail: "titorvc08@gmail.com",
+    hostEmail: "reyvelljk87@gmail.com",
+    ...extra
+  };
+}
+
 function setUserCustomTitle(rawTitle) {
   if (!requireAuth()) return;
-  const cleaned = String(rawTitle || "").replace(/[<>]/g, "").replace(/\s+/g, " ").trim().slice(0, 24);
-  if (!cleaned) {
+  const rawClean = String(rawTitle || "").replace(/[<>]/g, "").replace(/\s+/g, " ").trim();
+  if (!rawClean) {
     currentUser.customTitle = "";
     const target = (attendeesList || []).find(u => (u.email || "").toLowerCase() === currentUser.email.toLowerCase());
     if (target) target.customTitle = "";
@@ -6585,6 +7459,46 @@ function setUserCustomTitle(rawTitle) {
     return;
   }
 
+  const te = window.PosadaModules && window.PosadaModules.TitlesEngine;
+  if (te && typeof te.getTitleCatalog === "function") {
+    const rawLower = rawClean.toLowerCase();
+    const catalog = te.getTitleCatalog();
+    const catalogMatch = catalog.find(
+      t => t.id === rawClean || t.id.toLowerCase() === rawLower || t.label.toLowerCase() === rawLower
+    );
+
+    if (catalogMatch) {
+      const fin = computePosadaFinanceAndTiers();
+      const ctx = getTitlesEngineContext({ members: fin.members, fairShare: fin.referenceShare });
+      const evalRes = te.evaluateUnlockedTitles(currentUser, ctx);
+      const isUnlocked = (evalRes.unlocked || []).some(t => t.id === catalogMatch.id);
+      if (!isUnlocked) {
+        showToast(`Aún no desbloqueas "${catalogMatch.label}": ${catalogMatch.hint}`);
+        return;
+      }
+
+      const resolved = te.resolveUniqueEquippedTitles(attendeesList, ctx);
+      const myEmailLow = (currentUser.email || "").toLowerCase();
+      const holder = resolved.takenByEmail[catalogMatch.id] || resolved.takenByEmail[catalogMatch.label];
+      if (holder && holder.email && holder.email.toLowerCase() !== myEmailLow) {
+        showToast(`Ese título ya lo usa ${holder.name}. Elige otro disponible.`);
+        return;
+      }
+
+      currentUser.customTitle = catalogMatch.id;
+      const target = (attendeesList || []).find(u => (u.email || "").toLowerCase() === myEmailLow);
+      if (target) target.customTitle = catalogMatch.id;
+      saveState();
+      renderAll();
+      if (modalMemberSummaryEmail && modalMemberSummaryEmail === myEmailLow) renderMemberQuickModal();
+      triggerReactiveButton(".header-title-badge, .title-picker-current", "pulse");
+      showToast(`Título equipado: ${catalogMatch.label}`);
+      return;
+    }
+  }
+
+  // Fallback para texto libre (máx 24 caracteres)
+  const cleaned = rawClean.slice(0, 24);
   if (containsObsceneLanguage(cleaned)) {
     showToast("Ese título contiene palabras no permitidas. Elige otro.");
     return;
@@ -6616,7 +7530,68 @@ function handleCustomTitleSubmit(event, inputId) {
   setUserCustomTitle(inp.value);
 }
 
-function buildCustomTitlePickerHtml(user, m, prefix = "my") {
+function buildCustomTitlePickerHtml(user, m, prefix = "my", finArg = null) {
+  const te = window.PosadaModules && window.PosadaModules.TitlesEngine;
+
+  if (te && typeof te.evaluateUnlockedTitles === "function" && typeof te.renderTitleSelectorHtml === "function") {
+    const fin = finArg || (typeof computePosadaFinanceAndTiers === "function" ? computePosadaFinanceAndTiers() : null);
+    const fairShare = fin ? (fin.referenceShare || 0) : 0;
+    const members = fin && Array.isArray(fin.members) ? fin.members : [];
+    const userEmailLow = ((user && user.email) || "").toLowerCase();
+    const targetMember = m || members.find(x => x && x.user && (x.user.email || "").toLowerCase() === userEmailLow) || null;
+    const activeTitle = (targetMember && targetMember.uniqueTitle && targetMember.uniqueTitle.label) || (user && user.customTitle) || "Automático";
+    const equippedId = (targetMember && targetMember.uniqueTitle && (targetMember.uniqueTitle.id || targetMember.uniqueTitle.label)) || "";
+    const ctx = getTitlesEngineContext({ financeMember: targetMember, members, fairShare });
+    const evalRes = te.evaluateUnlockedTitles(user, ctx);
+    const resolved = (fin && fin.titleResolution && fin.titleResolution.takenByEmail)
+      ? fin.titleResolution
+      : te.resolveUniqueEquippedTitles(attendeesList, ctx);
+    const unlockedList = evalRes.unlocked || [];
+    const selectorHtml = te.renderTitleSelectorHtml(user, unlockedList, resolved.takenByEmail || {}, equippedId);
+    const lockedPreview = Array.isArray(evalRes.lockedPreview) ? evalRes.lockedPreview : [];
+    const hasCustom = Boolean(user && user.customTitle && user.customTitle.trim());
+    const mm = evalRes.menteMaestraProgress;
+    const mmHtml = (mm && !mm.unlocked)
+      ? `<div class="mente-maestra-progress-box">
+           <div class="mente-maestra-progress-head">
+             <span>Progreso Mente Maestra (Épico)</span>
+             <span>${mm.current}/${mm.required} (${mm.pct}%)</span>
+           </div>
+           <div class="mente-maestra-progress-track">
+             <div class="mente-maestra-progress-fill" style="width:${mm.pct}%;"></div>
+           </div>
+           <span>${mm.organizerBonus > 0 ? `Incluye +${mm.organizerBonus} de ventaja por organizador &middot; ` : ""}Completa asistencia, 2–3 insumos, 3+ votos, 1 propuesta y 3+ ramas para desbloquearlo.</span>
+         </div>`
+      : "";
+
+    const lockedHtml = lockedPreview.length > 0
+      ? `<div class="title-branch-group">
+           <span class="title-branch-label">Por desbloquear (${lockedPreview.length})</span>
+           <div class="title-chips-grid">
+             ${lockedPreview.map(t => {
+               const rSlug = typeof te.getRaritySlug === "function" ? te.getRaritySlug(t.rarity || "base") : "base";
+               return `<span class="title-chip-btn rarity-${rSlug} is-taken-by-other" title="${escapeHtmlSafe(t.hint || t.label)}"><span class="title-chip-main">${escapeHtmlSafe(t.label)}</span><span class="title-chip-sub">${escapeHtmlSafe(t.hint || "")}</span></span>`;
+             }).join("")}
+           </div>
+         </div>`
+      : "";
+
+    return `
+      <details class="title-picker-details">
+        <summary class="title-picker-summary">
+          <span class="aura-picker-label">Títulos (${unlockedList.length})</span>
+          <span class="title-picker-current">${escapeHtmlSafe(activeTitle)} &middot; <em>Cambiar</em></span>
+        </summary>
+        <div class="title-picker-body">
+          ${mmHtml}
+          ${selectorHtml}
+          ${lockedHtml}
+          ${hasCustom ? `<button type="button" class="title-custom-reset" onclick="setUserCustomTitle('')" title="Volver al título automático">Restaurar automático</button>` : ""}
+        </div>
+      </details>
+    `;
+  }
+
   const activeTitle = (m && m.uniqueTitle && m.uniqueTitle.label) || (user && user.customTitle) || "Automático";
   const hasCustom = Boolean(user && user.customTitle && user.customTitle.trim());
   const suggestions = m ? getSuggestedTitlesForMember(m) : [];
@@ -6626,14 +7601,14 @@ function buildCustomTitlePickerHtml(user, m, prefix = "my") {
     <details class="title-picker-details">
       <summary class="title-picker-summary">
         <span class="aura-picker-label">Tu título</span>
-        <span class="title-picker-current">${activeTitle} &middot; <em>Cambiar</em></span>
+        <span class="title-picker-current">${escapeHtmlSafe(activeTitle)} &middot; <em>Cambiar</em></span>
       </summary>
       <div class="title-picker-body">
         <div class="title-suggestions-row">
-          ${suggestions.map(s => `<button type="button" class="title-sugg-chip ${s === activeTitle ? "is-active" : ""}" onclick="setUserCustomTitle('${s.replace(/'/g, "\\'")}')">${s}</button>`).join("")}
+          ${suggestions.map(s => `<button type="button" class="title-sugg-chip ${s === activeTitle ? "is-active" : ""}" onclick="setUserCustomTitle('${escapeHtmlSafe(s.replace(/\\/g, "\\\\").replace(/'/g, "\\'"))}')">${escapeHtmlSafe(s)}</button>`).join("")}
         </div>
         <form class="title-custom-form" onsubmit="handleCustomTitleSubmit(event, '${inputId}')">
-          <input type="text" id="${inputId}" class="title-custom-input" maxlength="24" value="${hasCustom ? user.customTitle.replace(/"/g, '&quot;') : ""}" placeholder="O escribe tu propio título..." />
+          <input type="text" id="${inputId}" class="title-custom-input" maxlength="24" value="${hasCustom ? escapeHtmlSafe(user.customTitle) : ""}" placeholder="O escribe tu propio título..." />
           <button type="submit" class="title-custom-save">Guardar</button>
           ${hasCustom ? `<button type="button" class="title-custom-reset" onclick="setUserCustomTitle('')" title="Volver al título automático">Auto</button>` : ""}
         </form>
@@ -6701,7 +7676,42 @@ function getMemberTitleCandidates(m) {
   return candidates;
 }
 
-function assignUniqueMemberTitles(membersList) {
+function assignUniqueMemberTitles(membersList, fairShare = 0) {
+  const te = window.PosadaModules && window.PosadaModules.TitlesEngine;
+  if (te && typeof te.resolveUniqueEquippedTitles === "function") {
+    const ctx = getTitlesEngineContext({ members: membersList, fairShare });
+    const resolved = te.resolveUniqueEquippedTitles(attendeesList, ctx);
+    const usedLabels = new Set();
+    let fallbackN = 1;
+
+    membersList.forEach(m => {
+      const em = ((m.user && m.user.email) || "").toLowerCase();
+      const eq = resolved.equippedByEmail[em];
+      const unlocked = resolved.unlockedByEmail[em] || [];
+      m.unlockedTitles = unlocked;
+
+      if (eq && !usedLabels.has(eq.label)) {
+        usedLabels.add(eq.label);
+        const styleKey = m.isOrganizer ? "organizer" : (m.isHost ? "host" : (eq.branch || "voice"));
+        const titleObj = { ...eq, key: styleKey };
+        m.uniqueTitle = titleObj;
+        m.specialtyBadges = [titleObj];
+        return;
+      }
+
+      let label = eq && eq.label ? eq.label : `Miembro #${fallbackN++}`;
+      while (usedLabels.has(label)) {
+        label = `Miembro #${fallbackN++}`;
+      }
+      usedLabels.add(label);
+      const styleKey = m.isOrganizer ? "organizer" : (m.isHost ? "host" : "voice");
+      const fbObj = { id: `fb_${fallbackN}`, label, branch: "democracy", key: styleKey, rarity: "base" };
+      m.uniqueTitle = fbObj;
+      m.specialtyBadges = [fbObj];
+    });
+    return resolved;
+  }
+
   const used = new Set();
 
   // Ordenar por especificidad de aporte para asignar primero los títulos más exactos
@@ -6738,6 +7748,7 @@ function assignUniqueMemberTitles(membersList) {
     m.uniqueTitle = chosen;
     m.specialtyBadges = [chosen];
   });
+  return null;
 }
 
 function computePosadaFinanceAndTiers() {
@@ -6811,6 +7822,10 @@ function computePosadaFinanceAndTiers() {
       const k = (vEm || "").toLowerCase();
       if (memberMetrics[k]) memberMetrics[k].votesCastCount += 1;
     });
+    (Array.isArray(c.downvotes) ? c.downvotes : []).forEach(vEm => {
+      const k = (vEm || "").toLowerCase();
+      if (memberMetrics[k]) memberMetrics[k].votesCastCount += 1;
+    });
 
     if (isCancelled) return;
 
@@ -6819,7 +7834,7 @@ function computePosadaFinanceAndTiers() {
     (c.items || []).forEach(it => {
       const claimers = getItemClaimers(it);
       const nonEdible = isNonEdibleItem(it);
-      const est = nonEdible ? 0 : estimateTotalCostMXNFor13(it);
+      const est = nonEdible ? 0 : getEffectiveItemCostMXN("collab", c.id, it);
       if (isConfirmedPlan) {
         totalSlots += 1;
         totalEstimatedConsumables += est;
@@ -6872,7 +7887,7 @@ function computePosadaFinanceAndTiers() {
     totalSlots += qty;
     const claimers = getItemClaimers(add);
     const nonEdible = isNonEdibleItem(add);
-    const est = nonEdible ? 0 : estimateTotalCostMXNFor13(add);
+    const est = nonEdible ? 0 : getEffectiveItemCostMXN("add", null, add);
     totalEstimatedConsumables += est;
     filledSlots += Math.min(claimers.length, qty);
     if (claimers.length > 0) {
@@ -6892,24 +7907,64 @@ function computePosadaFinanceAndTiers() {
     }
   });
 
+  const hasRealExpenses = totalCommunityReal > 0;
+  const rawReferenceShare = activeCount > 0
+    ? (hasRealExpenses ? totalCommunityReal : totalEstimatedConsumables) / activeCount
+    : 0;
   const fairCommunityShare = Math.round(totalCommunityReal / activeCount);
   const fairEstimatedShare = Math.round(totalEstimatedConsumables / activeCount);
-  const hasRealExpenses = totalCommunityReal > 0;
   const referenceShare = hasRealExpenses ? fairCommunityShare : fairEstimatedShare;
 
   // ZONA DE EQUILIBRIO: meta dinámica para completar el 100% de lo que debemos llevar de forma pareja
   const fairItemsTarget = Math.max(1, Math.ceil(totalSlots / activeCount));
+  const resolvedAuraMap = resolveUniqueMemberAuraColors(attendeesList);
 
   const list = Object.values(memberMetrics).map(m => {
+    const isDeclined = m.user.attendance === "declined";
     const effectiveSpend = hasRealExpenses ? m.communityPaid : m.estimatedCost;
-    const balance = m.user.attendance === "declined" ? 0 : (effectiveSpend - referenceShare);
+    const balance = isDeclined ? 0 : (effectiveSpend - referenceShare);
     const structuralFull = m.isHost || m.isDriver || m.isOrganizer;
     const rawUnits = m.itemsCount + (m.communityPaid > 0 ? 1 : 0);
     const effectiveUnits = structuralFull ? fairItemsTarget : Math.min(fairItemsTarget, rawUnits);
-    const balancePct = m.user.attendance === "declined"
-      ? 0
-      : Math.min(100, Math.round((effectiveUnits / fairItemsTarget) * 100));
-    const aura = getUserAuraColor(m.user);
+
+    let hostPts = 0;
+    let organizerPts = 0;
+    let driverPts = 0;
+    let economicPts = 0;
+    let logisticsPts = 0;
+    let participationPts = 0;
+    let attendancePts = 0;
+    let rawSum = 0;
+    let totalScore = 0;
+
+    if (!isDeclined) {
+      hostPts = m.isHost ? 45 : 0;
+      organizerPts = m.isOrganizer ? 45 : 0;
+      driverPts = m.isDriver ? 30 : 0;
+      economicPts = rawReferenceShare > 0
+        ? Math.min(50, Math.round((effectiveSpend / rawReferenceShare) * 50))
+        : (effectiveSpend > 0 ? 50 : 0);
+      logisticsPts = Math.min(20, (m.equipmentCount || 0) * 8);
+      participationPts = Math.min(20, ((m.proposalsCount || 0) * 6) + ((m.votesCastCount || 0) * 3));
+      attendancePts = m.user.attendance === "confirmed" ? 10 : 0;
+      rawSum = hostPts + organizerPts + driverPts + economicPts + logisticsPts + participationPts + attendancePts;
+      totalScore = Math.min(100, rawSum);
+    }
+
+    const scoreBreakdown = {
+      hostPts,
+      organizerPts,
+      driverPts,
+      economicPts,
+      logisticsPts,
+      participationPts,
+      attendancePts,
+      rawSum,
+      totalScore
+    };
+
+    const balancePct = totalScore;
+    const aura = getUserAuraColor(m.user, resolvedAuraMap);
     const auraIntensity = Number((balancePct / 100).toFixed(2));
 
     return {
@@ -6919,18 +7974,30 @@ function computePosadaFinanceAndTiers() {
       specialtyBadges: [],
       effectiveUnits,
       balancePct,
+      scoreBreakdown,
       aura,
       auraIntensity,
-      score: balancePct // compatibilidad con vistas existentes
+      score: totalScore
     };
   });
 
-  // Asignar un título ÚNICO a cada integrante según sus decisiones y aportes
-  assignUniqueMemberTitles(list);
+  // Asignar un título ÚNICO a cada integrante según sus decisiones y aportes (TitlesEngine)
+  const titleResolution = assignUniqueMemberTitles(list, referenceShare);
 
-  // Estados horizontales de equilibrio (sin jerarquía vertical ni etiquetas que hagan sentir menos)
+  // Estados horizontales de equilibrio basados en puntaje proporcional (100 pts)
   list.forEach(m => {
     const att = m.user.attendance || "pending";
+    const totalScore = Number(m.balancePct) || 0;
+    const hasContributions = Boolean(
+      m.isHost ||
+      m.isOrganizer ||
+      m.isDriver ||
+      m.itemsCount > 0 ||
+      m.communityPaid > 0 ||
+      m.proposalsCount > 0 ||
+      m.votesCastCount > 0
+    );
+
     if (att === "declined") {
       m.tierKey = "declined";
       m.tierLabel = "No va";
@@ -6938,16 +8005,16 @@ function computePosadaFinanceAndTiers() {
       return;
     }
 
-    if (m.effectiveUnits >= fairItemsTarget) {
+    if (totalScore >= 80) {
       m.tierKey = "balanced";
       m.tierLabel = "En equilibrio";
       m.isBalanced = true;
       return;
     }
 
-    if (m.effectiveUnits > 0) {
+    if (totalScore > 0 && (hasContributions || totalScore >= 20)) {
       m.tierKey = "progress";
-      m.tierLabel = `En camino (${m.effectiveUnits}/${fairItemsTarget})`;
+      m.tierLabel = `En camino (${totalScore} pts)`;
       m.isBalanced = false;
       return;
     }
@@ -6968,6 +8035,7 @@ function computePosadaFinanceAndTiers() {
   list.sort((a, b) => {
     if (Boolean(a.isOrganizer) !== Boolean(b.isOrganizer)) return a.isOrganizer ? -1 : 1;
     if (tierRank[a.tierKey] !== tierRank[b.tierKey]) return tierRank[a.tierKey] - tierRank[b.tierKey];
+    if ((b.balancePct || 0) !== (a.balancePct || 0)) return (b.balancePct || 0) - (a.balancePct || 0);
     return (a.user.name || "").localeCompare(b.user.name || "");
   });
 
@@ -6991,7 +8059,8 @@ function computePosadaFinanceAndTiers() {
     referenceShare,
     hasRealExpenses,
     totalSeatsWithDrivers,
-    occupiedSeatsWithDrivers
+    occupiedSeatsWithDrivers,
+    titleResolution
   };
 }
 
@@ -7005,15 +8074,312 @@ window.computePosadaFinanceAndTiers = computePosadaFinanceAndTiers;
 
 
 // ============================================================================
-// PASO 4: RENDERIZADO DE GASTOS PERSONALES Y COMUNITARIOS + RANKING NETO
+// PASO 4: RENDERIZADO DE ESTIMADOR EN VIVO, GASTOS Y CALCULADORA SPLITWISE
 // ============================================================================
+function setBudgetOverride(overrideKey, rawValue) {
+  if (!overrideKey) return;
+  if (!budgetOverrides || typeof budgetOverrides !== "object") budgetOverrides = {};
+  if (rawValue === "" || rawValue === null || rawValue === undefined) {
+    delete budgetOverrides[overrideKey];
+  } else {
+    const parsed = Math.round(Number(rawValue));
+    if (!Number.isFinite(parsed) || parsed < 0) {
+      showToast("Ingresa un monto válido ($0 o mayor).");
+      renderExpensesSection();
+      return;
+    }
+    budgetOverrides[overrideKey] = parsed;
+  }
+  saveState();
+  renderAll();
+  showToast("Estimado actualizado");
+}
+
+function getBudgetCalcContext(fin) {
+  const calc = window.PosadaModules && window.PosadaModules.ExpensesCalculator;
+  if (!calc || typeof calc.computeBudgetEstimate !== "function") {
+    return { calc: null, est: null, transfers: [] };
+  }
+  const est = calc.computeBudgetEstimate({
+    collabs: collaborations,
+    additionals: additionalsList,
+    activeCount: fin.activeCount,
+    budgetOverrides,
+    expenses: expensesList,
+    isNonEdibleFn: isNonEdibleItem,
+    estimateCostFn: estimateTotalCostMXNFor13
+  });
+  const transfers = typeof calc.computeMinimumTransfers === "function"
+    ? calc.computeMinimumTransfers(fin.members || [])
+    : [];
+  return { calc, est, transfers };
+}
+
+function getUnifiedCategoriesList() {
+  const calc = window.PosadaModules && window.PosadaModules.ExpensesCalculator;
+  if (calc && Array.isArray(calc.UNIFIED_CATEGORIES) && calc.UNIFIED_CATEGORIES.length > 0) {
+    return calc.UNIFIED_CATEGORIES;
+  }
+  return [
+    { key: "drinks",    label: "Bebidas" },
+    { key: "basics",    label: "Esenciales / Básicos" },
+    { key: "food",      label: "Comida / Parrilla" },
+    { key: "fun",       label: "Juegos / Ambiente / Música" },
+    { key: "equipment", label: "Equipo / Logística ($0)" }
+  ];
+}
+
+function classifyUnifiedCategorySafe(itemOrName, opts = {}) {
+  const calc = window.PosadaModules && window.PosadaModules.ExpensesCalculator;
+  if (calc && typeof calc.classifyUnifiedCategory === "function") {
+    return calc.classifyUnifiedCategory(itemOrName, opts);
+  }
+  return "fun";
+}
+
+function getCategoryMetaSafe(catKey) {
+  const calc = window.PosadaModules && window.PosadaModules.ExpensesCalculator;
+  if (calc && typeof calc.getCategoryMeta === "function") {
+    return calc.getCategoryMeta(catKey);
+  }
+  const found = getUnifiedCategoriesList().find(c => c.key === catKey);
+  return found || { key: catKey || "fun", label: "Juegos / Ambiente / Música" };
+}
+
+function renderCategoryLegendHtml() {
+  const cats = getUnifiedCategoriesList();
+  return `<div class="unified-cat-legend" aria-label="Leyenda de categorías">${cats.map(c =>
+    `<span class="unified-cat-legend-item cat-${escapeHtmlSafe(c.key)}"><span class="unified-cat-dot"></span><span>${escapeHtmlSafe(c.label)}</span></span>`
+  ).join("")}</div>`;
+}
+
+function copyPlainTextToClipboard(text) {
+  const str = String(text || "");
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(str).catch(() => {});
+    return;
+  }
+  try {
+    const ta = document.createElement("textarea");
+    ta.value = str;
+    ta.style.position = "fixed";
+    ta.style.opacity = "0";
+    document.body.appendChild(ta);
+    ta.select();
+    document.execCommand("copy");
+    document.body.removeChild(ta);
+  } catch (e) {}
+}
+
+function copyMySummaryText() {
+  if (!currentUser) {
+    openModal("modalAuth");
+    return;
+  }
+  const text = buildUserSummaryPlainText(currentUser);
+  copyPlainTextToClipboard(text);
+  showToast("Tu resumen fue copiado al portapapeles");
+}
+
+function copySettlementText() {
+  const fin = computePosadaFinanceAndTiers();
+  const { calc, est, transfers } = getBudgetCalcContext(fin);
+  let text = "";
+  if (calc && typeof calc.formatSettlementText === "function") {
+    text = calc.formatSettlementText(est, transfers, fin.referenceShare);
+  } else {
+    text = `POSADA CHELEM 2026 — CUENTAS Y LIQUIDACIÓN\nCuota justa: $${fin.referenceShare} MXN`;
+  }
+  copyPlainTextToClipboard(text);
+  showToast("Resumen de liquidación copiado");
+}
+
+function resolveExpenseCategoryKey(exp) {
+  if (!exp) return "fun";
+  const validKeys = new Set(getUnifiedCategoriesList().map(c => c.key));
+  if (exp.categoryKey && validKeys.has(String(exp.categoryKey).trim().toLowerCase())) {
+    return String(exp.categoryKey).trim().toLowerCase();
+  }
+  const linked = exp.linkedItemId ? String(exp.linkedItemId).trim() : "";
+  if (linked.startsWith("collab:")) {
+    const parts = linked.split(":");
+    const cid = parts[1];
+    const iid = parts.slice(2).join(":");
+    const col = (collaborations || []).find(c => String(c.id) === String(cid));
+    const it = col && Array.isArray(col.items) ? col.items.find(i => String(i.id) === String(iid)) : null;
+    if (it) {
+      return classifyUnifiedCategorySafe(it, {
+        sourceType: "collab_item",
+        collabCategory: col.category,
+        isNonEdible: isNonEdibleItem(it)
+      });
+    }
+  } else if (linked.startsWith("add:")) {
+    const aid = linked.slice(4);
+    const add = (additionalsList || []).find(a => String(a.id) === String(aid));
+    if (add) {
+      return classifyUnifiedCategorySafe(add, {
+        sourceType: "additional",
+        isNonEdible: isNonEdibleItem(add),
+        isBasic: true
+      });
+    }
+  }
+  return classifyUnifiedCategorySafe(exp.title || "");
+}
+
+function populateExpenseLinkedItemSelect(calc) {
+  const sel = document.getElementById("expenseLinkedItemSelect");
+  if (!sel) return;
+  const prevVal = sel.value;
+  const getKey = (sourceType, collabId, itemId) =>
+    calc && typeof calc.getItemOverrideKey === "function"
+      ? calc.getItemOverrideKey(sourceType, collabId, itemId)
+      : (sourceType === "collab" ? `collab:${collabId}:${itemId}` : `add:${itemId}`);
+
+  const confirmedCollabs = (collaborations || []).filter(c => c && c.decisionStatus === "confirmed");
+  const collabOptions = [];
+  confirmedCollabs.forEach(c => {
+    (c.items || []).forEach(it => {
+      if (!it || isNonEdibleItem(it)) return;
+      const key = getKey("collab", c.id, it.id);
+      const estAmt = getEffectiveItemCostMXN("collab", c.id, it);
+      const catKey = classifyUnifiedCategorySafe(it, {
+        sourceType: "collab_item",
+        collabCategory: c.category,
+        isNonEdible: false
+      });
+      collabOptions.push(
+        `<option value="${escapeHtmlSafe(key)}" data-title="${escapeHtmlSafe(it.name)}" data-amount="${estAmt}" data-category="${escapeHtmlSafe(catKey)}">${escapeHtmlSafe(it.name)} (${escapeHtmlSafe(c.title)} · ~$${estAmt})</option>`
+      );
+    });
+  });
+
+  const addOptions = [];
+  (additionalsList || []).forEach(add => {
+    if (!add || isNonEdibleItem(add)) return;
+    const key = getKey("add", null, add.id);
+    const estAmt = getEffectiveItemCostMXN("add", null, add);
+    const catKey = classifyUnifiedCategorySafe(add, {
+      sourceType: "additional",
+      isNonEdible: false,
+      isBasic: true
+    });
+    addOptions.push(
+      `<option value="${escapeHtmlSafe(key)}" data-title="${escapeHtmlSafe(add.name)}" data-amount="${estAmt}" data-category="${escapeHtmlSafe(catKey)}">${escapeHtmlSafe(add.name)} (Básico · ~$${estAmt})</option>`
+    );
+  });
+
+  let html = `<option value="">Sin vincular (gasto general)</option>`;
+  if (collabOptions.length > 0) {
+    html += `<optgroup label="Actividades confirmadas">${collabOptions.join("")}</optgroup>`;
+  }
+  if (addOptions.length > 0) {
+    html += `<optgroup label="Básicos de casa">${addOptions.join("")}</optgroup>`;
+  }
+  sel.innerHTML = html;
+  if (prevVal && Array.from(sel.options).some(o => o.value === prevVal)) {
+    sel.value = prevVal;
+  }
+}
+
+function resolveLinkedItemLabel(linkedItemId) {
+  if (!linkedItemId) return "";
+  const idStr = String(linkedItemId);
+  if (idStr.startsWith("collab:")) {
+    const parts = idStr.split(":");
+    const cid = parts[1];
+    const iid = parts.slice(2).join(":");
+    const col = (collaborations || []).find(c => String(c.id) === String(cid));
+    const it = col && Array.isArray(col.items) ? col.items.find(i => String(i.id) === String(iid)) : null;
+    if (it) return `${it.name} (${col.title})`;
+  } else if (idStr.startsWith("add:")) {
+    const aid = idStr.slice(4);
+    const add = (additionalsList || []).find(a => String(a.id) === String(aid));
+    if (add) return `${add.name} (Básico)`;
+  }
+  return "";
+}
+
 function renderExpensesSection() {
+  const estTotalEl = document.getElementById("budgetEstTotal");
+  const estPerPersonEl = document.getElementById("budgetEstPerPerson");
+  const realVsEstEl = document.getElementById("budgetRealVsEst");
+  const breakdownEl = document.getElementById("budgetBreakdownList");
   const stripEl = document.getElementById("expensesSummaryStrip");
   const rankEl = document.getElementById("expensesRankingContainer");
   const listEl = document.getElementById("expensesListContainer");
-  if (!stripEl && !rankEl && !listEl) return;
+  const transfersEl = document.getElementById("settlementTransfersContainer");
+  if (!stripEl && !rankEl && !listEl && !breakdownEl && !transfersEl) return;
+
+  const legendEl = document.getElementById("expensesCategoryLegend");
+  if (legendEl) legendEl.innerHTML = renderCategoryLegendHtml();
 
   const fin = computePosadaFinanceAndTiers();
+  const { calc, est, transfers } = getBudgetCalcContext(fin);
+
+  populateExpenseLinkedItemSelect(calc);
+
+  if (est) {
+    if (estTotalEl) estTotalEl.textContent = `$${est.estimatedTotal} MXN`;
+    if (estPerPersonEl) estPerPersonEl.textContent = `$${est.estimatedPerPerson} MXN`;
+    if (realVsEstEl) {
+      realVsEstEl.classList.remove("is-over", "is-under");
+      if (est.realCommunityTotal > 0) {
+        const diff = est.varianceMxn;
+        if (diff > 0) {
+          realVsEstEl.textContent = `Real: $${est.realCommunityTotal} (+$${diff} vs est.)`;
+          realVsEstEl.classList.add("is-over");
+        } else if (diff < 0) {
+          realVsEstEl.textContent = `Real: $${est.realCommunityTotal} (-$${Math.abs(diff)} vs est.)`;
+          realVsEstEl.classList.add("is-under");
+        } else {
+          realVsEstEl.textContent = `Real: $${est.realCommunityTotal} (exacto al est.)`;
+          realVsEstEl.classList.add("is-under");
+        }
+      } else {
+        realVsEstEl.textContent = `Estimado · ${est.activeCount} activos`;
+      }
+    }
+
+    if (breakdownEl) {
+      const nonEmptyCats = (est.breakdownByCategory || []).filter(cat => cat.items.length > 0 || cat.real > 0);
+      if (nonEmptyCats.length === 0) {
+        breakdownEl.innerHTML = `<div style="font-size:0.8rem; color:var(--ink-muted); padding:10px; border:1px dashed var(--border); border-radius:var(--radius-sm);">Confirma actividades en Decidir para ver el desglose estimado por rubro.</div>`;
+      } else {
+        breakdownEl.innerHTML = nonEmptyCats.map(cat => {
+          const rowsHtml = cat.items.map(it => {
+            const safeKey = escapeHtmlSafe(it.overrideKey).replace(/'/g, "&#39;");
+            const rightHtml = it.isNonEdible
+              ? `<span class="badge-non-edible">$0 MXN</span>`
+              : `<input type="number" class="budget-override-input" min="0" step="10" value="${it.effectiveEstimate}" aria-label="Costo estimado de ${escapeHtmlSafe(it.name)}" onchange="setBudgetOverride('${safeKey}', this.value)" />`;
+            return `
+              <div class="budget-breakdown-row">
+                <div style="min-width:0;">
+                  <strong style="color:var(--ink);">${escapeHtmlSafe(it.name)}</strong>
+                  <span class="expense-rank-sub" style="display:block;">${escapeHtmlSafe(it.sourceTitle)} &bull; ${it.isCovered ? "Cubierto" : "Sin asignar"}</span>
+                </div>
+                ${rightHtml}
+              </div>
+            `;
+          }).join("");
+
+          const realTag = cat.real > 0 ? ` · Real: $${cat.real} MXN` : "";
+          return `
+            <div class="budget-category-box cat-${escapeHtmlSafe(cat.key)}" data-cat="${escapeHtmlSafe(cat.key)}">
+              <div class="budget-category-head">
+                <span class="cat-badge cat-${escapeHtmlSafe(cat.key)}">${escapeHtmlSafe(cat.label)}</span>
+                <span style="font-family:var(--font-mono);">Est: $${cat.estimated} MXN${realTag}</span>
+              </div>
+              ${rowsHtml}
+            </div>
+          `;
+        }).join("") + (est.unlinkedRealTotal > 0
+          ? `<div class="expense-rank-sub" style="padding:4px 2px;">Gastos comunitarios sin vincular a un insumo: <strong>$${est.unlinkedRealTotal} MXN</strong></div>`
+          : "");
+      }
+    }
+  }
 
   if (stripEl) {
     const equipCount = (fin.members || []).reduce((acc, m) => acc + (m.equipmentCount || 0), 0);
@@ -7067,7 +8433,7 @@ function renderExpensesSection() {
           <div class="expense-rank-left">
             <span class="expense-rank-pos">#${idx + 1}</span>
             <div>
-              <div class="expense-rank-name">${m.user.name}${m.isOrganizer ? ' <span class="organizer-micro-tag">Organizador</span>' : ""}${m.isDriver ? " (VIP)" : ""}</div>
+              <div class="expense-rank-name">${escapeHtmlSafe(m.user.name)}${m.isOrganizer ? ' <span class="organizer-micro-tag">Organizador</span>' : ""}${m.isDriver ? " (VIP)" : ""}</div>
               <div class="expense-rank-sub">${spendLabel}</div>
             </div>
           </div>
@@ -7075,6 +8441,22 @@ function renderExpensesSection() {
         </div>
       `;
     }).join("");
+  }
+
+  if (transfersEl) {
+    if (transfers.length === 0) {
+      transfersEl.innerHTML = `<div style="font-size:0.8rem; color:var(--ink-muted); padding:10px; text-align:center; border:1px dashed var(--border); border-radius:var(--radius-sm);">Todo al día: sin transferencias pendientes.</div>`;
+    } else {
+      const prefixNote = !fin.hasRealExpenses
+        ? `<div class="expense-rank-sub" style="margin-bottom:4px;">Proyección preliminar según insumos apartados (se ajusta al registrar gastos reales):</div>`
+        : "";
+      transfersEl.innerHTML = prefixNote + transfers.map(t => `
+        <div class="settlement-transfer-row">
+          <span style="font-size:0.84rem; color:var(--ink);"><strong>${escapeHtmlSafe(t.fromName)}</strong> &rarr; <strong>${escapeHtmlSafe(t.toName)}</strong></span>
+          <span class="settlement-amount-pill">$${t.amount} MXN</span>
+        </div>
+      `).join("");
+    }
   }
 
   if (listEl) {
@@ -7088,14 +8470,18 @@ function renderExpensesSection() {
           (exp.paidByEmail || "").toLowerCase() === (currentUser.email || "").toLowerCase() ||
           isAdminUser()
         );
+        const linkedLabel = resolveLinkedItemLabel(exp.linkedItemId);
+        const catKey = resolveExpenseCategoryKey(exp);
+        const catMeta = getCategoryMetaSafe(catKey);
         return `
-          <div class="expense-ledger-item">
+          <div class="expense-ledger-item cat-${escapeHtmlSafe(catKey)}" data-cat="${escapeHtmlSafe(catKey)}">
             <div style="min-width:0;">
               <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
                 <span class="expense-scope-tag ${isPersonal ? "is-personal" : "is-community"}">${isPersonal ? "Personal" : "Comunitario"}</span>
-                <strong style="font-size:0.86rem; color:var(--ink);">${exp.title}</strong>
+                <span class="cat-badge cat-${escapeHtmlSafe(catKey)}">${escapeHtmlSafe(catMeta.label)}</span>
+                <strong style="font-size:0.86rem; color:var(--ink);">${escapeHtmlSafe(exp.title)}</strong>
               </div>
-              <div class="expense-rank-sub">${exp.paidByName || exp.paidByEmail}${exp.notes ? ` &bull; ${exp.notes}` : ""}</div>
+              <div class="expense-rank-sub">${escapeHtmlSafe(exp.paidByName || exp.paidByEmail)}${linkedLabel ? ` &bull; Vinculado: ${escapeHtmlSafe(linkedLabel)}` : ""}${exp.notes ? ` &bull; ${escapeHtmlSafe(exp.notes)}` : ""}</div>
             </div>
             <div style="display:flex; align-items:center; gap:8px; flex-shrink:0;">
               <strong style="font-family:var(--font-mono); font-size:0.86rem;">$${exp.amount}</strong>
@@ -7110,7 +8496,7 @@ function renderExpensesSection() {
 
 
 // ============================================================================
-// PASO 5: RESUMEN VISUAL COMPARTIBLE (GRÁFICAS SVG + EXPORT PNG HD + WHATSAPP)
+// PASO 5: RESUMEN VISUAL COMPARTIBLE (GRÁFICAS SVG + EXPORT PNG HD + COPIAR TEXTO)
 // ============================================================================
 let visualSummaryMode = "member"; // "member" | "general"
 
@@ -7235,10 +8621,55 @@ function getMemberTransportLabel(email) {
   return "Sin asiento asignado aún";
 }
 
+function getMemberDetailedTransportInfo(email) {
+  const em = (email || "").toLowerCase();
+  const ownCar = (carsList || []).find(c => (c.driverEmail || "").toLowerCase() === em);
+  if (ownCar) {
+    const cap = Math.max(1, Number(ownCar.seats) || 3);
+    const pass = Array.isArray(ownCar.passengers) ? ownCar.passengers : [];
+    const free = Math.max(0, cap - pass.length);
+    const names = pass.map(p => p.name).filter(Boolean);
+    return {
+      role: "driver",
+      headline: `Manejas tu ${ownCar.model || "coche"}`,
+      detail: `Sale de ${ownCar.zone || "Mérida"} (${ownCar.time || "hora por definir"}) · ${free} lugares libres, ${pass.length} ocupados`,
+      passengersText: names.length > 0 ? `Van contigo: ${names.join(", ")}` : "Aún sin pasajeros anotados"
+    };
+  }
+  const rideCar = (carsList || []).find(c =>
+    Array.isArray(c.passengers) && c.passengers.some(p => (p.email || "").toLowerCase() === em)
+  );
+  if (rideCar) {
+    return {
+      role: "passenger",
+      headline: `Vas con ${rideCar.driver}`,
+      detail: `${rideCar.model || "Coche"} · Sale de ${rideCar.zone || "Mérida"} (${rideCar.time || "hora por definir"})`,
+      passengersText: ""
+    };
+  }
+  return {
+    role: "none",
+    headline: "Sin lugar en coche todavía",
+    detail: "Elige un coche disponible o registra el tuyo en la pestaña Coches.",
+    passengersText: ""
+  };
+}
+
+function getNaturalAttendanceLabel(att) {
+  if (att === "confirmed") return "Confirmado — Sí voy a Chelem";
+  if (att === "declined") return "No podré asistir";
+  if (att === "seen") return "Invitación vista — falta confirmar";
+  return "Por confirmar asistencia";
+}
+
 function renderVisualSummarySection() {
+  const stageWrap = document.getElementById("visualSummaryStage");
   const chartsWrap = document.getElementById("visualSummaryChartsWrap");
   const detailsWrap = document.getElementById("visualSummaryDetailsWrap");
   if (!chartsWrap || !detailsWrap) return;
+
+  if (stageWrap) stageWrap.classList.add("event-pass-stage");
+  detailsWrap.className = "event-pass-card";
 
   const fin = computePosadaFinanceAndTiers();
 
@@ -7246,55 +8677,81 @@ function renderVisualSummarySection() {
     const m = getSelectedSummaryMember(fin);
     if (!m) return;
     const isOrg = Boolean(m.isOrganizer);
-    const tierColor = isOrg ? "#0EA5E9" : (EPIC_TIER_COLORS[m.tierKey] || "#94A3B8");
+    const tierColor = isOrg ? "#0EA5E9" : (EPIC_TIER_COLORS[m.tierKey] || "#008F7A");
     const shareTarget = Math.max(1, fin.referenceShare || 1);
     const coveragePct = m.tierKey === "declined" ? 0 : Math.min(100, Math.round((m.effectiveSpend / shareTarget) * 100));
     const items = getMemberItemsSnapshot(m.user.email);
-    const transportText = getMemberTransportLabel(m.user.email);
+    const carInfo = getMemberDetailedTransportInfo(m.user.email);
+    const attText = getNaturalAttendanceLabel(m.user.attendance);
     const bal = Math.round(m.balance || 0);
-    const balText = bal > 20 ? `+$${bal} a favor` : (bal < -20 ? `-$${Math.abs(bal)} por cubrir` : "Al día");
+    const balText = bal > 20 ? `+$${bal} MXN a tu favor` : (bal < -20 ? `Te faltan $${Math.abs(bal)} MXN por cubrir` : "Estás al día");
 
     chartsWrap.innerHTML =
-      buildSvgDonutChart(coveragePct, `${coveragePct}%`, "Cobertura de Cuota", isOrg ? "Organizador" : m.tierLabel, tierColor) +
-      buildSvgBarChart("Comparativa MXN", [
-        { label: m.user.name.slice(0, 11), value: m.effectiveSpend, displayValue: `$${m.effectiveSpend}`, color: tierColor },
-        { label: "Cuota justa", value: fin.referenceShare, displayValue: `$${fin.referenceShare}`, color: "#008F7A" },
-        { label: "Personal", value: m.personalPaid, displayValue: `$${m.personalPaid}`, color: "#D97706" }
+      buildSvgDonutChart(coveragePct, `${coveragePct}%`, "Aporte frente a la cuota", isOrg ? "Organizador" : m.tierLabel, tierColor) +
+      buildSvgBarChart("Resumen de gasto (MXN)", [
+        { label: "Tu aporte", value: m.effectiveSpend, displayValue: `$${m.effectiveSpend}`, color: tierColor },
+        { label: "Cuota ideal", value: fin.referenceShare, displayValue: `$${fin.referenceShare}`, color: "#008F7A" },
+        { label: "Gasto propio", value: m.personalPaid, displayValue: `$${m.personalPaid}`, color: "#D97706" }
       ]);
 
+    const itemsListHtml = items.length === 0
+      ? `<li>Todavía no apartas cosas extra para compartir.</li>`
+      : items.slice(0, 7).map(it => `<li>&bull; <strong>${escapeHtmlSafe(it.name)}</strong> <span style="color:var(--ink-muted);">(${escapeHtmlSafe(it.source)}${it.nonEdible ? " · $0" : ""})</span></li>`).join("") +
+        (items.length > 7 ? `<li style="color:var(--ink-muted);">+ ${items.length - 7} más</li>` : "");
+
     detailsWrap.innerHTML = `
-      <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap;">
+      <div class="event-pass-header">
         <div>
-          <span class="section-eyebrow">Tarjeta Personal &bull; Posada Chelem</span>
-          <h3 style="font-family:var(--font-serif); font-size:1.45rem; font-weight:400;">${m.user.name}</h3>
+          <span class="event-pass-badge">Pase de Evento &middot; Posada Chelem 2026</span>
+          <h3 class="event-pass-title">${escapeHtmlSafe(m.user.name)}</h3>
+          <div class="event-pass-meta">S&aacute;b 19 &ndash; Dom 20 Dic 2026 &middot; Casa de Reyvell, Chelem</div>
         </div>
         ${isOrg
           ? `<span class="tier-pill tier-organizer"><i class="tier-dot"></i>Organizador</span>`
-          : `<span class="tier-pill tier-${m.tierKey}"><i class="tier-dot"></i>${m.tierLabel}</span>`}
+          : `<span class="tier-pill tier-${escapeHtmlSafe(m.tierKey)}"><i class="tier-dot"></i>${escapeHtmlSafe(m.tierLabel)}</span>`}
       </div>
-      <div class="expense-rank-sub" style="font-size:0.78rem; color:var(--ink-secondary);">
-        <strong>Transporte:</strong> ${transportText}
-      </div>
-      <div class="expense-rank-sub" style="font-size:0.78rem; color:var(--ink-secondary);">
-        <strong>Balance neto:</strong> ${balText} &bull; <strong>Cuota ref.:</strong> $${fin.referenceShare} MXN
-      </div>
-      <div style="border-top:1px solid var(--border); padding-top:10px;">
-        <span class="section-eyebrow">Qué lleva (${items.length})</span>
-        ${
-          items.length === 0
-            ? `<p style="font-size:0.8rem; color:var(--ink-muted);">Sin insumos asignados todavía.</p>`
-            : `<ul style="list-style:none; display:flex; flex-direction:column; gap:5px; font-size:0.82rem;">
-                ${items.slice(0, 8).map(it => `<li>&bull; <strong>${it.name}</strong> <span style="color:var(--ink-muted);">(${it.source}${it.nonEdible ? " • Equipo $0" : ""})</span></li>`).join("")}
-                ${items.length > 8 ? `<li style="color:var(--ink-muted);">+ ${items.length - 8} insumos más</li>` : ""}
-              </ul>`
-        }
+
+      <div class="event-pass-grid">
+        <div class="event-pass-block">
+          <span class="event-pass-block-title">&iquest;Qu&eacute; llevo yo?</span>
+          <span class="event-pass-yeti-pill">Mi Termo / YETI (obligatorio &middot; $0 MXN)</span>
+          <ul class="event-pass-list">
+            ${itemsListHtml}
+          </ul>
+        </div>
+
+        <div class="event-pass-block">
+          <span class="event-pass-block-title">&iquest;C&oacute;mo voy?</span>
+          <ul class="event-pass-list">
+            <li><strong>${escapeHtmlSafe(attText)}</strong></li>
+            <li>Tu aporte: <strong>$${m.effectiveSpend} MXN</strong></li>
+            <li>Cuota del grupo: $${fin.referenceShare} MXN (${escapeHtmlSafe(balText)})</li>
+          </ul>
+        </div>
+
+        <div class="event-pass-block">
+          <span class="event-pass-block-title">&iquest;En qu&eacute; coche voy?</span>
+          <ul class="event-pass-list">
+            <li><strong>${escapeHtmlSafe(carInfo.headline)}</strong></li>
+            <li>${escapeHtmlSafe(carInfo.detail)}</li>
+            ${carInfo.passengersText ? `<li style="color:var(--ink-secondary);">${escapeHtmlSafe(carInfo.passengersText)}</li>` : ""}
+          </ul>
+        </div>
       </div>
     `;
   } else {
     const confirmedCount = (attendeesList || []).filter(u => u.attendance === "confirmed").length;
-    const totalGuests = (attendeesList || []).length || 13;
+    const totalGuests = (attendeesList || []).length || 12;
     const confirmPct = Math.round((confirmedCount / totalGuests) * 100);
-    const totalSeats = (carsList || []).reduce((acc, c) => acc + (Number(c.seats) || 0) + 1, 0);
+    let totalCarCapacity = 0;
+    let takenSeats = 0;
+    (carsList || []).forEach(c => {
+      const s = Number(c.seats) || 3;
+      const p = Array.isArray(c.passengers) ? c.passengers.length : 0;
+      totalCarCapacity += (s + 1);
+      takenSeats += (p + 1);
+    });
+    const freeSeats = Math.max(0, totalCarCapacity - takenSeats);
 
     const tierCounts = { balanced: 0, progress: 0, confirmed_open: 0, pending: 0 };
     (fin.members || []).forEach(m => {
@@ -7302,38 +8759,59 @@ function renderVisualSummarySection() {
     });
 
     const topPlans = [...(collaborations || [])]
+      .filter(c => c.decisionStatus !== "cancelled")
       .sort((a, b) => ((b.votes || []).length - (a.votes || []).length) || (calculateCollabTraction(b) - calculateCollabTraction(a)))
       .slice(0, 4);
 
     chartsWrap.innerHTML =
-      buildSvgDonutChart(fin.progressPct, `${fin.progressPct}%`, "Avance Global", `${fin.filledSlots}/${fin.totalSlots} listos`, "#09090B") +
-      buildSvgBarChart("Equilibrio del Grupo", [
-        { label: "Equilibrio", value: tierCounts.balanced, displayValue: `${tierCounts.balanced}`, color: "#059669" },
-        { label: "En camino", value: tierCounts.progress, displayValue: `${tierCounts.progress}`, color: "#0284C7" },
+      buildSvgDonutChart(fin.progressPct, `${fin.progressPct}%`, "Cosas ya cubiertas", `${fin.filledSlots} de ${fin.totalSlots} listas`, "#008F7A") +
+      buildSvgBarChart("Estado del grupo", [
+        { label: "Al día", value: tierCounts.balanced, displayValue: `${tierCounts.balanced}`, color: "#059669" },
+        { label: "Avanzando", value: tierCounts.progress, displayValue: `${tierCounts.progress}`, color: "#0284C7" },
         { label: "Confirmado", value: tierCounts.confirmed_open, displayValue: `${tierCounts.confirmed_open}`, color: "#52525B" },
         { label: "Por conf.", value: tierCounts.pending, displayValue: `${tierCounts.pending}`, color: "#A1A1AA" }
       ]);
 
     detailsWrap.innerHTML = `
-      <div>
-        <span class="section-eyebrow">Estado General &bull; Sábado 19 Dic 2026</span>
-        <h3 style="font-family:var(--font-serif); font-size:1.45rem; font-weight:400;">Posada Chelem</h3>
+      <div class="event-pass-header">
+        <div>
+          <span class="event-pass-badge">Pase General &middot; Posada Chelem 2026</span>
+          <h3 class="event-pass-title">Resumen del Grupo</h3>
+          <div class="event-pass-meta">S&aacute;b 19 &ndash; Dom 20 Dic 2026 &middot; Casa de Reyvell, Chelem</div>
+        </div>
+        <span class="tier-pill tier-balanced"><i class="tier-dot"></i>${fin.progressPct}% listo</span>
       </div>
-      <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px; font-family:var(--font-mono); font-size:0.78rem;">
-        <div><strong>Confirmados:</strong> ${confirmedCount}/${totalGuests} (${confirmPct}%)</div>
-        <div><strong>Asientos:</strong> ${totalSeats}/${totalGuests}</div>
-        <div><strong>Cuota justa:</strong> $${fin.referenceShare} MXN</div>
-        <div><strong>Comunitario:</strong> $${fin.totalCommunityReal} MXN</div>
-      </div>
-      <div style="border-top:1px solid var(--border); padding-top:10px;">
-        <span class="section-eyebrow">Actividades más votadas</span>
-        ${
-          topPlans.length === 0
-            ? `<p style="font-size:0.8rem; color:var(--ink-muted);">Sin actividades registradas aún.</p>`
-            : `<ul style="list-style:none; display:flex; flex-direction:column; gap:5px; font-size:0.82rem;">
-                ${topPlans.map(p => `<li>&#9650; ${(p.votes || []).length} &bull; <strong>${p.title}</strong></li>`).join("")}
-              </ul>`
-        }
+
+      <div class="event-pass-grid">
+        <div class="event-pass-block">
+          <span class="event-pass-block-title">&iquest;Qu&eacute; llevamos?</span>
+          <span class="event-pass-yeti-pill">Mi Termo / YETI (obligatorio &middot; $0 MXN)</span>
+          <ul class="event-pass-list">
+            <li><strong>${fin.filledSlots} de ${fin.totalSlots}</strong> cosas ya tienen qui&eacute;n las lleve.</li>
+            ${topPlans.slice(0, 3).map(p => `<li>&bull; ${escapeHtmlSafe(p.title)} (${(p.votes || []).length} votos)</li>`).join("")}
+          </ul>
+        </div>
+
+        <div class="event-pass-block">
+          <span class="event-pass-block-title">&iquest;C&oacute;mo vamos?</span>
+          <ul class="event-pass-list">
+            <li><strong>${confirmedCount} de ${totalGuests}</strong> confirmados (${confirmPct}%)</li>
+            <li>Cuota estimada: <strong>$${fin.referenceShare} MXN</strong> por persona</li>
+            <li>Gastos registrados: $${fin.totalCommunityReal} MXN</li>
+          </ul>
+        </div>
+
+        <div class="event-pass-block">
+          <span class="event-pass-block-title">&iquest;En qu&eacute; coches vamos?</span>
+          <ul class="event-pass-list">
+            <li><strong>${freeSeats} disponibles &middot; ${takenSeats} ocupados</strong></li>
+            ${(carsList || []).slice(0, 3).map(c => {
+              const s = Number(c.seats) || 3;
+              const p = Array.isArray(c.passengers) ? c.passengers.length : 0;
+              return `<li>&bull; ${escapeHtmlSafe(c.driver)} (${escapeHtmlSafe(c.model || "Auto")}: ${Math.max(0, s - p)} libres)</li>`;
+            }).join("")}
+          </ul>
+        </div>
       </div>
     `;
   }
@@ -7345,25 +8823,33 @@ function buildVisualSummaryText() {
     const m = getSelectedSummaryMember(fin);
     if (!m) return "Posada Chelem 2026";
     const items = getMemberItemsSnapshot(m.user.email);
-    const transportText = getMemberTransportLabel(m.user.email);
+    const carInfo = getMemberDetailedTransportInfo(m.user.email);
     const bal = Math.round(m.balance || 0);
-    const balText = bal > 20 ? `+$${bal} MXN a favor` : (bal < -20 ? `-$${Math.abs(bal)} MXN por cubrir` : "Al día");
-    const itemsListText = items.length > 0
-      ? items.map(it => `• ${it.name}${it.nonEdible ? " (Equipo $0)" : ""}`).join("\n")
-      : "• Sin insumos asignados aún";
+    const balText = bal > 20 ? `+$${bal} MXN a tu favor` : (bal < -20 ? `Te faltan $${Math.abs(bal)} MXN` : "Al día");
+    const itemsListText = [
+      "• Mi Termo / YETI (obligatorio · $0 MXN)",
+      ...items.map(it => `• ${it.name}${it.nonEdible ? " ($0)" : ""}`)
+    ].join("\n");
     return [
-      `*POSADA CHELEM 2026 — RESUMEN DE ${m.user.name.toUpperCase()}*`,
-      `Rango: ${m.tierLabel}`,
-      `Transporte: ${transportText}`,
-      `Aporte: $${m.effectiveSpend} MXN | Cuota justa: $${fin.referenceShare} MXN (${balText})`,
-      `Qué lleva:\n${itemsListText}`
+      `*PASE POSADA CHELEM 2026 — ${m.user.name.toUpperCase()}*`,
+      `Sáb 19 – Dom 20 Dic 2026 · Casa de Reyvell, Chelem`,
+      `¿Cómo voy?: ${getNaturalAttendanceLabel(m.user.attendance)} (${balText})`,
+      `¿En qué coche voy?: ${carInfo.headline} — ${carInfo.detail}`,
+      `¿Qué llevo yo?:\n${itemsListText}`
     ].join("\n");
   }
 
   const confirmedCount = (attendeesList || []).filter(u => u.attendance === "confirmed").length;
-  const totalGuests = (attendeesList || []).length || 13;
-  const totalSeats = (carsList || []).reduce((acc, c) => acc + (Number(c.seats) || 0) + 1, 0);
+  const totalGuests = (attendeesList || []).length || 12;
+  let totalCarCapacity = 0;
+  let takenSeats = 0;
+  (carsList || []).forEach(c => {
+    totalCarCapacity += (Number(c.seats) || 3) + 1;
+    takenSeats += (Array.isArray(c.passengers) ? c.passengers.length : 0) + 1;
+  });
+  const freeSeats = Math.max(0, totalCarCapacity - takenSeats);
   const topPlans = [...(collaborations || [])]
+    .filter(c => c.decisionStatus !== "cancelled")
     .sort((a, b) => ((b.votes || []).length - (a.votes || []).length))
     .slice(0, 4);
   const plansText = topPlans.length > 0
@@ -7371,29 +8857,26 @@ function buildVisualSummaryText() {
     : "• Sin actividades registradas";
 
   return [
-    `*POSADA CHELEM 2026 — ESTADO GENERAL*`,
-    `Avance global: ${fin.progressPct}% (${fin.filledSlots}/${fin.totalSlots} insumos)`,
-    `Confirmados: ${confirmedCount}/${totalGuests} | Asientos caravana: ${totalSeats}/${totalGuests}`,
-    `Cuota justa ref.: $${fin.referenceShare} MXN | Comunitario real: $${fin.totalCommunityReal} MXN`,
-    `Top actividades:\n${plansText}`
+    `*PASE POSADA CHELEM 2026 — RESUMEN DEL GRUPO*`,
+    `Sáb 19 – Dom 20 Dic 2026 · Casa de Reyvell, Chelem`,
+    `Avance: ${fin.progressPct}% (${fin.filledSlots}/${fin.totalSlots} insumos cubiertos)`,
+    `Confirmados: ${confirmedCount}/${totalGuests} | Coches: ${freeSeats} disponibles · ${takenSeats} ocupados`,
+    `Cuota estimada: $${fin.referenceShare} MXN | Gasto real: $${fin.totalCommunityReal} MXN`,
+    `Actividades principales:\n${plansText}`
   ].join("\n");
 }
 
-function shareVisualSummaryWhatsApp() {
+function copyVisualSummaryText() {
   const text = buildVisualSummaryText();
-  if (navigator.clipboard && navigator.clipboard.writeText) {
-    navigator.clipboard.writeText(text).catch(() => {});
-  }
-  const url = `https://wa.me/?text=${encodeURIComponent(text)}`;
-  window.open(url, "_blank", "noopener,noreferrer");
-  showToast("Resumen copiado y listo para WhatsApp");
+  copyPlainTextToClipboard(text);
+  showToast("Resumen copiado al portapapeles");
 }
 
-function exportVisualSummaryPng() {
+async function shareOrDownloadVisualSummary() {
   const fin = computePosadaFinanceAndTiers();
   const scale = 2; // PNG HD 2x
-  const W = 640;
-  const H = 460;
+  const W = 720;
+  const H = 520;
   const canvas = document.createElement("canvas");
   canvas.width = W * scale;
   canvas.height = H * scale;
@@ -7402,23 +8885,29 @@ function exportVisualSummaryPng() {
   ctx.scale(scale, scale);
 
   // Fondo editorial cálido
-  ctx.fillStyle = "#FBFBF9";
+  ctx.fillStyle = "#F7F7F5";
   ctx.fillRect(0, 0, W, H);
 
-  // Tarjeta blanca limpia con borde sutil
+  // Tarjeta principal Pase de Evento
   ctx.fillStyle = "#FFFFFF";
-  ctx.strokeStyle = "rgba(17,18,20,0.10)";
+  ctx.strokeStyle = "rgba(9,9,11,0.12)";
   ctx.lineWidth = 1.5;
   ctx.beginPath();
-  ctx.roundRect(22, 22, W - 44, H - 44, 20);
+  ctx.roundRect(22, 22, W - 44, H - 44, 18);
   ctx.fill();
   ctx.stroke();
+
+  // Franja superior teal del Pase
+  ctx.fillStyle = "#008F7A";
+  ctx.beginPath();
+  ctx.roundRect(22, 22, W - 44, 7, [18, 18, 0, 0]);
+  ctx.fill();
 
   const drawDonut = (cx, cy, r, pct, color, valueTxt, subTxt) => {
     ctx.beginPath();
     ctx.arc(cx, cy, r, 0, Math.PI * 2);
-    ctx.strokeStyle = "rgba(17,18,20,0.08)";
-    ctx.lineWidth = 12;
+    ctx.strokeStyle = "rgba(9,9,11,0.08)";
+    ctx.lineWidth = 11;
     ctx.stroke();
 
     const start = -Math.PI / 2;
@@ -7426,152 +8915,234 @@ function exportVisualSummaryPng() {
     ctx.beginPath();
     ctx.arc(cx, cy, r, start, end);
     ctx.strokeStyle = color;
-    ctx.lineWidth = 12;
+    ctx.lineWidth = 11;
     ctx.lineCap = "round";
     ctx.stroke();
 
-    ctx.fillStyle = "#111214";
-    ctx.font = "700 24px monospace";
+    ctx.fillStyle = "#09090B";
+    ctx.font = "700 22px monospace";
     ctx.textAlign = "center";
     ctx.fillText(valueTxt, cx, cy + 5);
 
-    ctx.fillStyle = "#575B66";
-    ctx.font = "600 11px sans-serif";
-    ctx.fillText(subTxt, cx, cy + 23);
+    ctx.fillStyle = "#52525B";
+    ctx.font = "600 10.5px sans-serif";
+    ctx.fillText(subTxt, cx, cy + 22);
     ctx.textAlign = "left";
   };
 
   const drawBars = (x, y, rows) => {
     const maxV = Math.max(1, ...rows.map(r => r.value || 0));
     rows.forEach((row, i) => {
-      const ry = y + i * 32;
-      ctx.fillStyle = "#111214";
+      const ry = y + i * 30;
+      ctx.fillStyle = "#09090B";
       ctx.font = "600 12px sans-serif";
       ctx.fillText(row.label, x, ry + 11);
 
-      ctx.fillStyle = "rgba(17,18,20,0.08)";
+      ctx.fillStyle = "rgba(9,9,11,0.07)";
       ctx.beginPath();
-      ctx.roundRect(x + 92, ry, 160, 13, 6);
+      ctx.roundRect(x + 96, ry, 210, 12, 6);
       ctx.fill();
 
-      const bw = Math.max(6, Math.round(((row.value || 0) / maxV) * 160));
+      const bw = Math.max(6, Math.round(((row.value || 0) / maxV) * 210));
       ctx.fillStyle = row.color;
       ctx.beginPath();
-      ctx.roundRect(x + 92, ry, bw, 13, 6);
+      ctx.roundRect(x + 96, ry, bw, 12, 6);
       ctx.fill();
 
-      ctx.fillStyle = "#111214";
+      ctx.fillStyle = "#09090B";
       ctx.font = "700 12px monospace";
-      ctx.fillText(row.displayValue, x + 260, ry + 11);
+      ctx.fillText(row.displayValue, x + 318, ry + 11);
     });
   };
 
-  let filename = "posada-chelem-resumen.png";
+  const drawPassBlock = (bx, by, bw, bh, title, lines, yetiText = "") => {
+    ctx.fillStyle = "#FAFAFA";
+    ctx.strokeStyle = "rgba(9,9,11,0.09)";
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.roundRect(bx, by, bw, bh, 12);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = "#52525B";
+    ctx.font = "700 10px monospace";
+    ctx.fillText(title.toUpperCase(), bx + 12, by + 20);
+
+    let cy = by + 38;
+    if (yetiText) {
+      ctx.fillStyle = "#ECFEFF";
+      ctx.strokeStyle = "#67E8F9";
+      ctx.beginPath();
+      ctx.roundRect(bx + 10, cy - 12, bw - 20, 22, 11);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = "#0E7490";
+      ctx.font = "700 10px sans-serif";
+      ctx.fillText(yetiText, bx + 18, cy + 3);
+      cy += 24;
+    }
+
+    ctx.fillStyle = "#18181B";
+    ctx.font = "500 11px sans-serif";
+    lines.slice(0, 5).forEach(ln => {
+      const clipped = ln.length > 30 ? `${ln.slice(0, 29)}…` : ln;
+      ctx.fillText(clipped, bx + 12, cy);
+      cy += 18;
+    });
+  };
+
+  let filename = "pase-posada-chelem-2026.png";
+  let shareTitle = "Pase Posada Chelem 2026";
+  let shareText = "Resumen de la Posada Chelem 2026 en Casa de Reyvell.";
 
   if (visualSummaryMode === "member") {
     const m = getSelectedSummaryMember(fin);
     if (!m) return;
     const isOrg = Boolean(m.isOrganizer);
-    filename = `posada-chelem-${m.user.name.toLowerCase().replace(/[^a-z0-9]+/g, "-")}.png`;
+    filename = `pase-posada-${m.user.name.toLowerCase().replace(/[^a-z0-9]+/g, "-")}.png`;
+    shareTitle = `Pase de ${m.user.name} · Posada Chelem 2026`;
     const color = isOrg ? "#0EA5E9" : (EPIC_TIER_COLORS[m.tierKey] || "#008F7A");
     const pct = m.tierKey === "declined" ? 0 : Math.min(100, Math.round((m.effectiveSpend / Math.max(1, fin.referenceShare)) * 100));
     const items = getMemberItemsSnapshot(m.user.email);
-    const transportText = getMemberTransportLabel(m.user.email);
+    const carInfo = getMemberDetailedTransportInfo(m.user.email);
+    const bal = Math.round(m.balance || 0);
+    const balText = bal > 20 ? `+$${bal} a tu favor` : (bal < -20 ? `Faltan $${Math.abs(bal)}` : "Al día");
 
-    ctx.fillStyle = isOrg ? "#0284C7" : "#8E939E";
-    ctx.font = "600 11px monospace";
-    ctx.fillText(isOrg ? "POSADA CHELEM 2026 • ORGANIZADOR" : "POSADA CHELEM 2026 • TARJETA PERSONAL", 46, 56);
+    ctx.fillStyle = "#008F7A";
+    ctx.font = "700 10.5px monospace";
+    ctx.fillText("PASE DE EVENTO • SÁB 19 – DOM 20 DIC 2026 • CASA DE REYVELL", 46, 56);
 
-    ctx.fillStyle = "#111214";
+    ctx.fillStyle = "#09090B";
     ctx.font = "700 28px Georgia, serif";
-    ctx.fillText(m.user.name, 46, 90);
+    ctx.fillText(m.user.name, 46, 92);
 
-    // Badge de rango (blanco con borde azul celeste si es Organizador)
+    ctx.fillStyle = isOrg ? "#F0F9FF" : color;
+    ctx.beginPath();
+    ctx.roundRect(W - 186, 58, 140, 28, 14);
+    ctx.fill();
     if (isOrg) {
-      ctx.fillStyle = "#F0F9FF";
       ctx.strokeStyle = "#38BDF8";
-      ctx.lineWidth = 1.5;
-      ctx.beginPath();
-      ctx.roundRect(W - 186, 58, 140, 28, 14);
-      ctx.fill();
       ctx.stroke();
-      ctx.fillStyle = "#0284C7";
-      ctx.font = "700 11.5px monospace";
-      ctx.textAlign = "center";
-      ctx.fillText("ORGANIZADOR", W - 116, 76);
-      ctx.textAlign = "left";
-    } else {
-      ctx.fillStyle = color;
-      ctx.beginPath();
-      ctx.roundRect(W - 156, 58, 110, 28, 14);
-      ctx.fill();
-      ctx.fillStyle = "#FFFFFF";
-      ctx.font = "700 12px monospace";
-      ctx.textAlign = "center";
-      ctx.fillText(m.tierLabel.toUpperCase(), W - 101, 76);
-      ctx.textAlign = "left";
     }
+    ctx.fillStyle = isOrg ? "#0284C7" : "#FFFFFF";
+    ctx.font = "700 11px monospace";
+    ctx.textAlign = "center";
+    ctx.fillText((isOrg ? "ORGANIZADOR" : m.tierLabel).toUpperCase(), W - 116, 76);
+    ctx.textAlign = "left";
 
-    drawDonut(120, 190, 56, pct, color, `${pct}%`, "Cuota justa");
-    drawBars(232, 148, [
-      { label: m.user.name.slice(0, 11), value: m.effectiveSpend, displayValue: `$${m.effectiveSpend}`, color },
-      { label: "Cuota justa", value: fin.referenceShare, displayValue: `$${fin.referenceShare}`, color: "#008F7A" },
-      { label: "Personal", value: m.personalPaid, displayValue: `$${m.personalPaid}`, color: "#D97706" }
+    drawDonut(118, 185, 50, pct, color, `${pct}%`, "Tu aporte");
+    drawBars(224, 148, [
+      { label: "Tu aporte", value: m.effectiveSpend, displayValue: `$${m.effectiveSpend}`, color },
+      { label: "Cuota ideal", value: fin.referenceShare, displayValue: `$${fin.referenceShare}`, color: "#008F7A" },
+      { label: "Gasto propio", value: m.personalPaid, displayValue: `$${m.personalPaid}`, color: "#D97706" }
     ]);
 
-    ctx.fillStyle = "#575B66";
-    ctx.font = "600 12px sans-serif";
-    ctx.fillText(`Transporte: ${transportText}`, 46, 285);
-
-    ctx.fillStyle = "#111214";
-    ctx.font = "700 12px monospace";
-    ctx.fillText(`INSUMOS (${items.length}):`, 46, 316);
-    ctx.font = "500 12px sans-serif";
-    ctx.fillStyle = "#374151";
-    const lines = items.length > 0
-      ? items.slice(0, 4).map(it => `• ${it.name}${it.nonEdible ? " (Equipo $0)" : ""}`)
-      : ["• Sin insumos asignados todavía"];
-    lines.forEach((ln, idx) => ctx.fillText(ln, 46, 338 + idx * 20));
+    const itemLines = items.length > 0
+      ? items.slice(0, 4).map(it => `• ${it.name}${it.nonEdible ? " ($0)" : ""}`)
+      : ["• Sin insumos extra todavía"];
+    drawPassBlock(44, 278, 204, 182, "¿Qué llevo yo?", itemLines, "Mi Termo / YETI · $0");
+    drawPassBlock(258, 278, 204, 182, "¿Cómo voy?", [
+      getNaturalAttendanceLabel(m.user.attendance),
+      `Aporte: $${m.effectiveSpend} MXN`,
+      `Cuota: $${fin.referenceShare} MXN`,
+      `Balance: ${balText}`
+    ]);
+    drawPassBlock(472, 278, 204, 182, "¿En qué coche voy?", [
+      carInfo.headline,
+      carInfo.detail,
+      carInfo.passengersText
+    ].filter(Boolean));
   } else {
-    filename = "posada-chelem-estado-general.png";
+    filename = "pase-posada-chelem-grupo.png";
     const confirmedCount = (attendeesList || []).filter(u => u.attendance === "confirmed").length;
-    const totalGuests = (attendeesList || []).length || 13;
-    const totalSeats = (carsList || []).reduce((acc, c) => acc + (Number(c.seats) || 0) + 1, 0);
+    const totalGuests = (attendeesList || []).length || 12;
+    let totalCarCapacity = 0;
+    let takenSeats = 0;
+    (carsList || []).forEach(c => {
+      totalCarCapacity += (Number(c.seats) || 3) + 1;
+      takenSeats += (Array.isArray(c.passengers) ? c.passengers.length : 0) + 1;
+    });
+    const freeSeats = Math.max(0, totalCarCapacity - takenSeats);
     const tierCounts = { balanced: 0, progress: 0, confirmed_open: 0, pending: 0 };
     (fin.members || []).forEach(m => { if (tierCounts[m.tierKey] !== undefined) tierCounts[m.tierKey] += 1; });
 
-    ctx.fillStyle = "#71717A";
-    ctx.font = "600 11px monospace";
-    ctx.fillText("POSADA CHELEM 2026 • SÁBADO 19 DIC", 46, 56);
+    ctx.fillStyle = "#008F7A";
+    ctx.font = "700 10.5px monospace";
+    ctx.fillText("PASE GENERAL • SÁB 19 – DOM 20 DIC 2026 • CASA DE REYVELL", 46, 56);
 
     ctx.fillStyle = "#09090B";
     ctx.font = "700 28px sans-serif";
-    ctx.fillText("Estado General", 46, 90);
+    ctx.fillText("Resumen del Grupo", 46, 92);
 
-    drawDonut(120, 195, 56, fin.progressPct, "#09090B", `${fin.progressPct}%`, `${fin.filledSlots}/${fin.totalSlots} listos`);
-    drawBars(232, 134, [
-      { label: "Equilibrio", value: tierCounts.balanced, displayValue: `${tierCounts.balanced}`, color: "#059669" },
-      { label: "En camino", value: tierCounts.progress, displayValue: `${tierCounts.progress}`, color: "#0284C7" },
+    drawDonut(118, 185, 50, fin.progressPct, "#008F7A", `${fin.progressPct}%`, `${fin.filledSlots}/${fin.totalSlots} listas`);
+    drawBars(224, 134, [
+      { label: "Al día", value: tierCounts.balanced, displayValue: `${tierCounts.balanced}`, color: "#059669" },
+      { label: "Avanzando", value: tierCounts.progress, displayValue: `${tierCounts.progress}`, color: "#0284C7" },
       { label: "Confirmado", value: tierCounts.confirmed_open, displayValue: `${tierCounts.confirmed_open}`, color: "#52525B" },
       { label: "Por conf.", value: tierCounts.pending, displayValue: `${tierCounts.pending}`, color: "#A1A1AA" }
     ]);
 
-    ctx.fillStyle = "#111214";
-    ctx.font = "700 13px monospace";
-    ctx.fillText(`Confirmados: ${confirmedCount}/${totalGuests}   |   Asientos: ${totalSeats}/${totalGuests}`, 46, 330);
-    ctx.fillText(`Cuota justa: $${fin.referenceShare} MXN   |   Comunitario: $${fin.totalCommunityReal} MXN`, 46, 356);
+    const topPlans = [...(collaborations || [])]
+      .filter(c => c.decisionStatus !== "cancelled")
+      .sort((a, b) => ((b.votes || []).length - (a.votes || []).length))
+      .slice(0, 3);
+    drawPassBlock(44, 278, 204, 182, "¿Qué llevamos?", [
+      `${fin.filledSlots} de ${fin.totalSlots} cosas listas`,
+      ...topPlans.map(p => `• ${p.title}`)
+    ], "Mi Termo / YETI · $0");
+    drawPassBlock(258, 278, 204, 182, "¿Cómo vamos?", [
+      `${confirmedCount} de ${totalGuests} confirmados`,
+      `Cuota ideal: $${fin.referenceShare} MXN`,
+      `Gasto real: $${fin.totalCommunityReal} MXN`
+    ]);
+    drawPassBlock(472, 278, 204, 182, "¿En qué coches vamos?", [
+      `${freeSeats} disp. · ${takenSeats} ocup.`,
+      ...(carsList || []).slice(0, 3).map(c => `• ${c.driver}: ${Math.max(0, (Number(c.seats) || 3) - (Array.isArray(c.passengers) ? c.passengers.length : 0))} libres`)
+    ]);
   }
 
-  ctx.fillStyle = "#8E939E";
+  ctx.fillStyle = "#71717A";
   ctx.font = "600 10px monospace";
-  ctx.fillText("el pusio 2026 • organización colaborativa", 46, H - 36);
+  ctx.fillText("Posada Chelem 2026 • Casa de Reyvell", 46, H - 36);
 
-  const link = document.createElement("a");
-  link.download = filename;
-  link.href = canvas.toDataURL("image/png");
-  link.click();
-  showToast("Imagen PNG HD descargada");
+  const downloadFallback = () => {
+    const link = document.createElement("a");
+    link.download = filename;
+    link.href = canvas.toDataURL("image/png");
+    link.click();
+    showToast("Imagen PNG HD descargada");
+  };
+
+  if (typeof canvas.toBlob === "function" && typeof File !== "undefined" && typeof navigator !== "undefined" && typeof navigator.share === "function") {
+    canvas.toBlob(async (blob) => {
+      if (!blob) {
+        downloadFallback();
+        return;
+      }
+      try {
+        const pngFile = new File([blob], filename, { type: "image/png" });
+        if (typeof navigator.canShare === "function" && navigator.canShare({ files: [pngFile] })) {
+          await navigator.share({ files: [pngFile], title: shareTitle, text: shareText });
+          showToast("Resumen compartido");
+          return;
+        }
+      } catch (err) {
+        if (err && err.name === "AbortError") return;
+      }
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.download = filename;
+      link.href = url;
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1500);
+      showToast("Imagen PNG HD descargada");
+    }, "image/png");
+  } else {
+    downloadFallback();
+  }
 }
+
+const exportVisualSummaryPng = shareOrDownloadVisualSummary;
 
 
 // ============================================================================
@@ -7608,16 +9179,86 @@ function parseTimeToMinutes(timeStr, fallback = 1200) {
 }
 
 const CURATED_INSTAGRAM_REELS = [
-  { id: "ig_1",  title: "Dinámica #1 (Ver video)",  url: "https://www.instagram.com/reel/Dfpn_5Ax56m/?dmpr=MTJ0bXFleDk5bm43dQ==", votes: [] },
-  { id: "ig_2",  title: "Dinámica #2 (Ver video)",  url: "https://www.instagram.com/reel/DfxQ_nuzhuJ/?bqrl=emZ0Y3JwcDBsdHA2", votes: [] },
-  { id: "ig_3",  title: "Dinámica #3 (Ver video)",  url: "https://www.instagram.com/reel/DfzxesIROhr/?gwpx=ODEycDJuZ2txbDly", votes: [] },
-  { id: "ig_4",  title: "Dinámica #4 (Ver video)",  url: "https://www.instagram.com/reel/Df22vK6yZKt/?avpt=cGRucDdkMWZ2NXBq", votes: [] },
-  { id: "ig_5",  title: "Dinámica #5 (Ver video)",  url: "https://www.instagram.com/reel/DfiUBpwPYrU/?bqrl=MjFtN25jZTltdGYy", votes: [] },
-  { id: "ig_6",  title: "Dinámica #6 (Ver video)",  url: "https://www.instagram.com/reel/De9NTioMhWE/?evlk=d2dsYnJlMWJibzVn", votes: [] },
-  { id: "ig_7",  title: "Dinámica #7 (Ver video)",  url: "https://www.instagram.com/reel/DdnMACRhvVg/?gwpx=ZTFqcWJrbjVjOWtz", votes: [] },
-  { id: "ig_8",  title: "Dinámica #8 (Ver video)",  url: "https://www.instagram.com/reel/DexaB5IRpJJ/?gwpx=MXJ3bm52N2Q4a3g3aw==", votes: [] },
-  { id: "ig_9",  title: "Dinámica #9 (Ver video)",  url: "https://www.instagram.com/reel/Dd-XImQBLN7/?lqvp=bDZ6N20wMTdoM2Ry", votes: [] },
-  { id: "ig_10", title: "Dinámica #10 (Ver video)", url: "https://www.instagram.com/reel/DfVNd--vqjJ/?bqrl=YXRqeHRja25qeTVi", votes: [] }
+  {
+    id: "ig_1",
+    title: "Dinámica #1 · Flip & Choque en Parejas",
+    url: "https://www.instagram.com/reel/Dfpn_5Ax56m/?dmpr=MTJ0bXFleDk5bm43dQ==",
+    description: "Dos equipos compiten cara a cara volteando vasos al borde de la mesa. Cuando ambos aciertan al mismo tiempo, avanzan un puesto hasta encontrarse y ganar la ronda con piedra, papel o tijera.",
+    materials: "Vasos plásticos y superficie plana",
+    votes: []
+  },
+  {
+    id: "ig_2",
+    title: "Dinámica #2 · Cadena de Palabras al Ritmo",
+    url: "https://www.instagram.com/reel/DfxQ_nuzhuJ/?bqrl=emZ0Y3JwcDBsdHA2",
+    description: "En círculo y siguiendo el ritmo de aplausos, cada persona dice una palabra de la categoría elegida sin repetir ni dudar más de 2 segundos. Quien se trabe o repita toma reto del grupo.",
+    materials: "Sin materiales",
+    votes: []
+  },
+  {
+    id: "ig_3",
+    title: "Dinámica #3 · Sopla la Carta del Vaso",
+    url: "https://www.instagram.com/reel/DfzxesIROhr/?gwpx=ODEycDJuZ2txbDly",
+    description: "Se coloca un mazo de cartas sobre la boca de un vaso o botella. Por turnos cada jugador sopla para tirar al menos una carta; quien bote la última o tire todo el mazo cumple el castigo.",
+    materials: "1 baraja y 1 vaso o botella",
+    votes: []
+  },
+  {
+    id: "ig_4",
+    title: "Dinámica #4 · Piedra, Papel y Vaso Express",
+    url: "https://www.instagram.com/reel/Df22vK6yZKt/?avpt=cGRucDdkMWZ2NXBq",
+    description: "Duelos rápidos 1 vs 1 de piedra, papel o tijera: quien gana toma el vaso del centro antes que el rival lo cubra con su mano. Gana el primero en sumar 3 victorias seguidas.",
+    materials: "1 vaso por pareja",
+    votes: []
+  },
+  {
+    id: "ig_5",
+    title: "Dinámica #5 · Telepatía en 3 Segundos",
+    url: "https://www.instagram.com/reel/DfiUBpwPYrU/?bqrl=MjFtN25jZTltdGYy",
+    description: "Un moderador lanza una categoría o pregunta rápida y dos jugadores responden al unísono a la cuenta de tres. Si coinciden suman punto; si fallan, todo el grupo vota un reto rápido.",
+    materials: "Sin materiales",
+    votes: []
+  },
+  {
+    id: "ig_6",
+    title: "Dinámica #6 · Tiro de Tapita al Blanco",
+    url: "https://www.instagram.com/reel/De9NTioMhWE/?evlk=d2dsYnJlMWJibzVn",
+    description: "Cada jugador lanza por turnos una tapita o moneda buscando dejarla dentro de un círculo marcado o hacerla caer en el vaso objetivo. Quien quede más lejos elige siguiente turno o reto.",
+    materials: "Tapitas o monedas y 1 vaso",
+    votes: []
+  },
+  {
+    id: "ig_7",
+    title: "Dinámica #7 · Torre de Vasos con Una Mano",
+    url: "https://www.instagram.com/reel/DdnMACRhvVg/?gwpx=ZTFqcWJrbjVjOWtz",
+    description: "Carrera contra reloj para armar una pirámide de vasos y volverla a apilar usando solo una mano y sin que se caiga la mesa. El tiempo más lento recibe penitencia creativa.",
+    materials: "6 a 10 vasos por jugador",
+    votes: []
+  },
+  {
+    id: "ig_8",
+    title: "Dinámica #8 · Adivina la Rolita en 2 Segundos",
+    url: "https://www.instagram.com/reel/DexaB5IRpJJ/?gwpx=MXJ3bm52N2Q4a3g3aw==",
+    description: "Suenan solo los primeros 2 segundos de una canción elegida al azar y los equipos compiten por adivinar artista y título exacto. Se vale tararear para robar el punto si el otro equipo falla.",
+    materials: "Bocina y celular con playlist",
+    votes: []
+  },
+  {
+    id: "ig_9",
+    title: "Dinámica #9 · Mímica Relámpago sin Voz",
+    url: "https://www.instagram.com/reel/Dd-XImQBLN7/?lqvp=bDZ6N20wMTdoM2Ry",
+    description: "Una persona tiene 30 segundos para actuar películas, memes o situaciones playeras mientras su equipo intenta adivinar la mayor cantidad posible sin usar sonidos ni letras.",
+    materials: "Celular con cronómetro",
+    votes: []
+  },
+  {
+    id: "ig_10",
+    title: "Dinámica #10 · El Vaso Que No Se Hunde",
+    url: "https://www.instagram.com/reel/DfVNd--vqjJ/?bqrl=YXRqeHRja25qeTVi",
+    description: "Un vaso flota dentro de una hielera o bowl con agua y cada jugador vierte un chorrito por turno buscando no hundirlo. A quien se le hunda el vaso le toca reto o ronda de premios.",
+    materials: "1 bowl con agua y 1 vaso ligero",
+    votes: []
+  }
 ];
 
 const CURATED_BOARD_GAMES = [
@@ -7669,10 +9310,6 @@ function ensureCuratedActivities() {
     }
     if (!c.decisionStatus) {
       c.decisionStatus = "proposed";
-      changed = true;
-    }
-    if (typeof c.sortOrder !== "number") {
-      c.sortOrder = idx * 10;
       changed = true;
     }
   });
@@ -7757,10 +9394,24 @@ function ensureCuratedActivities() {
     const existingUrls = new Set(igCard.reels.map(r => (r.url || "").split("?")[0]));
     CURATED_INSTAGRAM_REELS.forEach(cur => {
       const base = cur.url.split("?")[0];
-      if (!existingUrls.has(base)) {
+      const existingReel = igCard.reels.find(r => (r.id && r.id === cur.id) || (r.url || "").split("?")[0] === base);
+      if (!existingReel) {
         igCard.reels.push(JSON.parse(JSON.stringify(cur)));
         existingUrls.add(base);
         changed = true;
+      } else {
+        if (!existingReel.description || !String(existingReel.description).trim()) {
+          existingReel.description = cur.description;
+          changed = true;
+        }
+        if ((!existingReel.materials || !String(existingReel.materials).trim()) && cur.materials) {
+          existingReel.materials = cur.materials;
+          changed = true;
+        }
+        if ((!existingReel.title || /^Dinámica #\d+ \(Ver video\)$/i.test(existingReel.title.trim())) && cur.title) {
+          existingReel.title = cur.title;
+          changed = true;
+        }
       }
     });
   }
@@ -7804,6 +9455,33 @@ function ensureCuratedActivities() {
     });
   }
 
+  // Sembrar sortOrder cronológico determinístico para actividades sin sortOrder previo
+  const stageBuckets = {};
+  collaborations.forEach((c) => {
+    const st = c.stage || "stage2";
+    if (!stageBuckets[st]) stageBuckets[st] = [];
+    stageBuckets[st].push(c);
+  });
+  Object.keys(stageBuckets).forEach((st) => {
+    const blk = SCHEDULE_BLOCKS.find(b => b.key === st) || SCHEDULE_BLOCKS[1];
+    const sorted = [...stageBuckets[st]].sort((a, b) => {
+      const ta = parseTimeToMinutes(a.approxTime || blk.defaultTime);
+      const tb = parseTimeToMinutes(b.approxTime || blk.defaultTime);
+      if (ta !== tb) return ta - tb;
+      return Number(a.id || 0) - Number(b.id || 0);
+    });
+    sorted.forEach((c, pos) => {
+      if (typeof c.sortOrder !== "number") {
+        c.sortOrder = (pos + 1) * 10;
+        changed = true;
+      }
+    });
+  });
+
+  if (typeof sanitizeAllCollaborationsVotes === "function" && sanitizeAllCollaborationsVotes()) {
+    changed = true;
+  }
+
   return changed;
 }
 
@@ -7845,19 +9523,34 @@ function setCollabDecisionStatus(collabId, status) {
   showToast(`${c.title}: ${labels[c.decisionStatus]}`);
 }
 
+function getOrganizeScheduleModule() {
+  return window.PosadaModules && window.PosadaModules.OrganizeSchedule
+    ? window.PosadaModules.OrganizeSchedule
+    : null;
+}
+
 function setCollabSchedule(collabId, newStage, newTime) {
   if (!requireAuth()) return;
-  const c = (collaborations || []).find(x => String(x.id) === String(collabId));
-  if (!c) return;
-  if (newStage && ["stage1", "stage2", "stage2b", "stage3"].includes(newStage)) {
-    c.stage = newStage;
-    if (!newTime) {
-      const blk = SCHEDULE_BLOCKS.find(b => b.key === newStage);
-      if (blk) c.approxTime = blk.defaultTime;
+  const orgMod = getOrganizeScheduleModule();
+  if (orgMod && typeof orgMod.moveCollabToStage === "function" && newStage) {
+    const res = orgMod.moveCollabToStage(collaborations, collabId, newStage, SCHEDULE_BLOCKS);
+    if (!res.collab) return;
+    if (typeof newTime === "string" && newTime.trim()) {
+      res.collab.approxTime = newTime.trim();
     }
-  }
-  if (typeof newTime === "string" && newTime.trim()) {
-    c.approxTime = newTime.trim();
+  } else {
+    const c = (collaborations || []).find(x => String(x.id) === String(collabId));
+    if (!c) return;
+    if (newStage && ["stage1", "stage2", "stage2b", "stage3"].includes(newStage)) {
+      c.stage = newStage;
+      if (!newTime) {
+        const blk = SCHEDULE_BLOCKS.find(b => b.key === newStage);
+        if (blk) c.approxTime = blk.defaultTime;
+      }
+    }
+    if (typeof newTime === "string" && newTime.trim()) {
+      c.approxTime = newTime.trim();
+    }
   }
   saveState();
   renderAll();
@@ -7865,27 +9558,49 @@ function setCollabSchedule(collabId, newStage, newTime) {
 
 function moveCollabOrder(collabId, direction) {
   if (!requireAuth()) return;
-  const target = (collaborations || []).find(x => String(x.id) === String(collabId));
-  if (!target) return;
-  const siblings = collaborations
-    .filter(c => c.stage === target.stage && c.decisionStatus !== "cancelled")
-    .sort((a, b) => (a.sortOrder ?? 999) - (b.sortOrder ?? 999));
-  const idx = siblings.findIndex(c => String(c.id) === String(collabId));
-  const swapIdx = idx + (direction < 0 ? -1 : 1);
-  if (idx < 0 || swapIdx < 0 || swapIdx >= siblings.length) return;
+  const orgMod = getOrganizeScheduleModule();
+  if (orgMod && typeof orgMod.reorderCollabInStage === "function") {
+    const res = orgMod.reorderCollabInStage(collaborations, collabId, direction);
+    if (!res.changed) return;
+  } else {
+    const target = (collaborations || []).find(x => String(x.id) === String(collabId));
+    if (!target) return;
+    const siblings = collaborations
+      .filter(c => c.stage === target.stage && c.decisionStatus !== "cancelled")
+      .sort((a, b) => (a.sortOrder ?? 999) - (b.sortOrder ?? 999));
+    const idx = siblings.findIndex(c => String(c.id) === String(collabId));
+    const swapIdx = idx + (direction < 0 ? -1 : 1);
+    if (idx < 0 || swapIdx < 0 || swapIdx >= siblings.length) return;
 
-  siblings.forEach((s, i) => { s.sortOrder = i * 10; });
-  const tmp = siblings[idx].sortOrder;
-  siblings[idx].sortOrder = siblings[swapIdx].sortOrder;
-  siblings[swapIdx].sortOrder = tmp;
+    siblings.forEach((s, i) => { s.sortOrder = i * 10; });
+    const tmp = siblings[idx].sortOrder;
+    siblings[idx].sortOrder = siblings[swapIdx].sortOrder;
+    siblings[swapIdx].sortOrder = tmp;
+  }
 
   saveState();
   renderAll();
 }
 
 let draggedPlanCardId = null;
+let suppressNextCardClickUntil = 0;
+let pointerDragState = null;
+
+function clearTimelineDropIndicators() {
+  document.querySelectorAll(".timeline-activity-row.is-drop-before, .timeline-activity-row.is-drop-after").forEach(el => {
+    el.classList.remove("is-drop-before", "is-drop-after");
+  });
+  document.querySelectorAll(".schedule-block-drop.is-drop-over, #cancelledPlansDrawer.is-drop-over").forEach(el => {
+    el.classList.remove("is-drop-over");
+  });
+}
 
 function handlePlanCardDragStart(e, collabId) {
+  const orgMod = getOrganizeScheduleModule();
+  if (orgMod && !orgMod.isOrganizeScheduleMode()) {
+    if (e && e.preventDefault) e.preventDefault();
+    return;
+  }
   draggedPlanCardId = collabId;
   if (e.dataTransfer) {
     e.dataTransfer.effectAllowed = "move";
@@ -7898,10 +9613,68 @@ function handlePlanCardDragStart(e, collabId) {
 
 function handlePlanCardDragEnd(e) {
   if (e.currentTarget) e.currentTarget.classList.remove("is-dragging");
-  document.querySelectorAll(".schedule-block-drop.is-drop-over").forEach(el => el.classList.remove("is-drop-over"));
+  clearTimelineDropIndicators();
   const boardRoot = document.getElementById("chronologicalBoardRoot");
   if (boardRoot) boardRoot.classList.remove("is-dragging-any");
   draggedPlanCardId = null;
+}
+
+function handlePlanRowDragOver(e, targetCollabId) {
+  const orgMod = getOrganizeScheduleModule();
+  if (!orgMod || !orgMod.isOrganizeScheduleMode()) return;
+  if (draggedPlanCardId !== null && String(draggedPlanCardId) === String(targetCollabId)) return;
+  e.preventDefault();
+  e.stopPropagation();
+  if (e.dataTransfer) e.dataTransfer.dropEffect = "move";
+  const rowEl = e.currentTarget;
+  if (!rowEl) return;
+  const rect = rowEl.getBoundingClientRect();
+  const isBefore = (e.clientY - rect.top) < (rect.height / 2);
+  clearTimelineDropIndicators();
+  rowEl.classList.add(isBefore ? "is-drop-before" : "is-drop-after");
+}
+
+function handlePlanRowDragLeave(e) {
+  if (e.currentTarget && !e.currentTarget.contains(e.relatedTarget)) {
+    e.currentTarget.classList.remove("is-drop-before", "is-drop-after");
+  }
+}
+
+function handlePlanRowDrop(e, targetCollabId, targetStage) {
+  e.preventDefault();
+  e.stopPropagation();
+  const rowEl = e.currentTarget;
+  let position = "after";
+  if (rowEl) {
+    if (rowEl.classList.contains("is-drop-before")) position = "before";
+    else {
+      const rect = rowEl.getBoundingClientRect();
+      position = (e.clientY - rect.top) < (rect.height / 2) ? "before" : "after";
+    }
+  }
+  clearTimelineDropIndicators();
+  const rawId = draggedPlanCardId || (e.dataTransfer ? e.dataTransfer.getData("text/plain") : null);
+  draggedPlanCardId = null;
+  const boardRoot = document.getElementById("chronologicalBoardRoot");
+  if (boardRoot) boardRoot.classList.remove("is-dragging-any");
+  if (!rawId || String(rawId) === String(targetCollabId)) return;
+  if (!requireAuth()) return;
+
+  const orgMod = getOrganizeScheduleModule();
+  if (orgMod && typeof orgMod.reorderCollabRelative === "function") {
+    const prevCollab = (collaborations || []).find(x => String(x.id) === String(rawId));
+    const wasConfirmed = prevCollab && prevCollab.decisionStatus === "confirmed";
+    const res = orgMod.reorderCollabRelative(collaborations, rawId, targetCollabId, targetStage, position, SCHEDULE_BLOCKS);
+    if (!res || !res.changed || !res.collab) return;
+    if (wasConfirmed && targetStage !== "cancelled") {
+      res.collab.decisionStatus = "confirmed";
+    }
+    saveState();
+    renderAll();
+    showToast(`"${res.collab.title}" reacomodada`);
+  } else {
+    handleScheduleBlockDrop(e, targetStage);
+  }
 }
 
 function handleScheduleBlockDragOver(e) {
@@ -7918,26 +9691,211 @@ function handleScheduleBlockDragLeave(e) {
 
 function handleScheduleBlockDrop(e, targetStage) {
   e.preventDefault();
-  if (e.currentTarget) e.currentTarget.classList.remove("is-drop-over");
+  clearTimelineDropIndicators();
   const rawId = draggedPlanCardId || (e.dataTransfer ? e.dataTransfer.getData("text/plain") : null);
+  draggedPlanCardId = null;
+  const boardRoot = document.getElementById("chronologicalBoardRoot");
+  if (boardRoot) boardRoot.classList.remove("is-dragging-any");
   if (!rawId) return;
   if (!requireAuth()) return;
 
-  const c = (collaborations || []).find(x => String(x.id) === String(rawId));
-  if (!c) return;
-  if (targetStage === "cancelled") {
-    c.decisionStatus = "cancelled";
+  const orgMod = getOrganizeScheduleModule();
+  let movedTitle = "";
+  if (orgMod && typeof orgMod.moveCollabToStage === "function") {
+    const prevCollab = (collaborations || []).find(x => String(x.id) === String(rawId));
+    const wasConfirmed = prevCollab && prevCollab.decisionStatus === "confirmed";
+    const res = orgMod.moveCollabToStage(collaborations, rawId, targetStage, SCHEDULE_BLOCKS);
+    if (!res.collab) return;
+    if (wasConfirmed && targetStage !== "cancelled") {
+      res.collab.decisionStatus = "confirmed";
+    }
+    movedTitle = res.collab.title;
   } else {
-    c.decisionStatus = c.decisionStatus === "cancelled" ? "proposed" : c.decisionStatus;
-    c.stage = targetStage;
-    const blk = SCHEDULE_BLOCKS.find(b => b.key === targetStage);
-    if (blk && !c.approxTime) c.approxTime = blk.defaultTime;
-    const maxOrder = Math.max(0, ...collaborations.filter(x => x.stage === targetStage).map(x => Number(x.sortOrder) || 0));
-    c.sortOrder = maxOrder + 10;
+    const c = (collaborations || []).find(x => String(x.id) === String(rawId));
+    if (!c) return;
+    if (targetStage === "cancelled") {
+      c.decisionStatus = "cancelled";
+    } else {
+      c.decisionStatus = c.decisionStatus === "cancelled" ? "proposed" : c.decisionStatus;
+      c.stage = targetStage;
+      const blk = SCHEDULE_BLOCKS.find(b => b.key === targetStage);
+      if (blk && !c.approxTime) c.approxTime = blk.defaultTime;
+      const maxOrder = Math.max(0, ...collaborations.filter(x => x.stage === targetStage).map(x => Number(x.sortOrder) || 0));
+      c.sortOrder = maxOrder + 10;
+    }
+    movedTitle = c.title;
   }
   saveState();
   renderAll();
-  showToast(`"${c.title}" reacomodada`);
+  showToast(`"${movedTitle}" reacomodada`);
+}
+
+function startTimelinePointerDrag(state) {
+  if (!state || state.cancelled) return;
+  state.active = true;
+  if (state.rowEl) state.rowEl.classList.add("is-pointer-dragging");
+  const boardRoot = document.getElementById("chronologicalBoardRoot");
+  if (boardRoot) boardRoot.classList.add("is-dragging-any");
+}
+
+function handleTimelineRowPointerDown(e, collabId) {
+  const orgMod = getOrganizeScheduleModule();
+  if (!orgMod || !orgMod.isOrganizeScheduleMode()) return;
+  if (typeof e.button === "number" && e.button !== 0 && e.pointerType === "mouse") return;
+  const isHandle = Boolean(e.target && e.target.closest(".org-drag-handle"));
+  if (!isHandle && e.target && e.target.closest("button, a, select, input")) return;
+  if (pointerDragState) return;
+
+  const rowEl = e.currentTarget;
+  const state = {
+    collabId,
+    rowEl,
+    pointerId: e.pointerId,
+    startX: e.clientX,
+    startY: e.clientY,
+    lastX: e.clientX,
+    lastY: e.clientY,
+    active: false,
+    cancelled: false,
+    timerId: null
+  };
+  pointerDragState = state;
+
+  const cleanup = () => {
+    if (state.timerId) {
+      clearTimeout(state.timerId);
+      state.timerId = null;
+    }
+    window.removeEventListener("pointermove", onPointerMove);
+    window.removeEventListener("pointerup", onPointerUp);
+    window.removeEventListener("pointercancel", onPointerCancel);
+    if (state.rowEl) state.rowEl.classList.remove("is-pointer-dragging");
+    const boardRoot = document.getElementById("chronologicalBoardRoot");
+    if (boardRoot) boardRoot.classList.remove("is-dragging-any");
+    clearTimelineDropIndicators();
+    if (pointerDragState === state) pointerDragState = null;
+  };
+
+  const onPointerMove = (ev) => {
+    if (ev.pointerId !== state.pointerId) return;
+    state.lastX = ev.clientX;
+    state.lastY = ev.clientY;
+    if (!state.active) {
+      const dist = Math.hypot(ev.clientX - state.startX, ev.clientY - state.startY);
+      if (dist > 8) {
+        state.cancelled = true;
+        cleanup();
+      }
+      return;
+    }
+    if (ev.cancelable) ev.preventDefault();
+    clearTimelineDropIndicators();
+    const hit = document.elementFromPoint(ev.clientX, ev.clientY);
+    if (!hit) return;
+    const targetRow = hit.closest(".timeline-activity-row[data-collab-id]");
+    if (targetRow && String(targetRow.getAttribute("data-collab-id")) !== String(state.collabId)) {
+      const rect = targetRow.getBoundingClientRect();
+      const isBefore = (ev.clientY - rect.top) < (rect.height / 2);
+      targetRow.classList.add(isBefore ? "is-drop-before" : "is-drop-after");
+      return;
+    }
+    const targetBlock = hit.closest(".schedule-block-drop[data-schedule-block]");
+    if (targetBlock) {
+      targetBlock.classList.add("is-drop-over");
+      return;
+    }
+    const cancelledEl = hit.closest("#cancelledPlansDrawer");
+    if (cancelledEl) {
+      cancelledEl.classList.add("is-drop-over");
+    }
+  };
+
+  const onPointerUp = (ev) => {
+    if (ev.pointerId !== state.pointerId) return;
+    const wasActive = state.active;
+    const dropX = typeof ev.clientX === "number" ? ev.clientX : state.lastX;
+    const dropY = typeof ev.clientY === "number" ? ev.clientY : state.lastY;
+    cleanup();
+    if (!wasActive) return;
+
+    suppressNextCardClickUntil = Date.now() + 350;
+    const hit = document.elementFromPoint(dropX, dropY);
+    if (!hit) return;
+
+    const targetRow = hit.closest(".timeline-activity-row[data-collab-id]");
+    const targetBlock = hit.closest(".schedule-block-drop[data-schedule-block]");
+    const cancelledEl = hit.closest("#cancelledPlansDrawer");
+
+    if (targetRow && String(targetRow.getAttribute("data-collab-id")) !== String(state.collabId)) {
+      if (!requireAuth()) return;
+      const targetId = targetRow.getAttribute("data-collab-id");
+      const targetStage = targetRow.getAttribute("data-stage") || "stage2";
+      const rect = targetRow.getBoundingClientRect();
+      const position = (dropY - rect.top) < (rect.height / 2) ? "before" : "after";
+      const prevCollab = (collaborations || []).find(x => String(x.id) === String(state.collabId));
+      const wasConfirmed = prevCollab && prevCollab.decisionStatus === "confirmed";
+      if (typeof orgMod.reorderCollabRelative === "function") {
+        const res = orgMod.reorderCollabRelative(collaborations, state.collabId, targetId, targetStage, position, SCHEDULE_BLOCKS);
+        if (res && res.changed && res.collab) {
+          if (wasConfirmed && targetStage !== "cancelled") {
+            res.collab.decisionStatus = "confirmed";
+          }
+          saveState();
+          renderAll();
+          showToast(`"${res.collab.title}" reacomodada`);
+        }
+      }
+      return;
+    }
+
+    if (targetBlock) {
+      if (!requireAuth()) return;
+      const targetStage = targetBlock.getAttribute("data-schedule-block");
+      const prevCollab = (collaborations || []).find(x => String(x.id) === String(state.collabId));
+      const wasConfirmed = prevCollab && prevCollab.decisionStatus === "confirmed";
+      if (targetStage && typeof orgMod.moveCollabToStage === "function") {
+        const res = orgMod.moveCollabToStage(collaborations, state.collabId, targetStage, SCHEDULE_BLOCKS);
+        if (res && res.collab) {
+          if (wasConfirmed && targetStage !== "cancelled") {
+            res.collab.decisionStatus = "confirmed";
+          }
+          saveState();
+          renderAll();
+          showToast(`"${res.collab.title}" reacomodada`);
+        }
+      }
+      return;
+    }
+
+    if (cancelledEl && typeof orgMod.moveCollabToStage === "function") {
+      if (!requireAuth()) return;
+      const res = orgMod.moveCollabToStage(collaborations, state.collabId, "cancelled", SCHEDULE_BLOCKS);
+      if (res && res.collab) {
+        saveState();
+        renderAll();
+        showToast(`"${res.collab.title}" movida a descartadas`);
+      }
+    }
+  };
+
+  const onPointerCancel = (ev) => {
+    if (ev.pointerId !== state.pointerId) return;
+    state.cancelled = true;
+    cleanup();
+  };
+
+  window.addEventListener("pointermove", onPointerMove, { passive: false });
+  window.addEventListener("pointerup", onPointerUp);
+  window.addEventListener("pointercancel", onPointerCancel);
+
+  if (isHandle) {
+    if (e.cancelable) e.preventDefault();
+    startTimelinePointerDrag(state);
+  } else {
+    state.timerId = setTimeout(() => {
+      startTimelinePointerDrag(state);
+    }, 220);
+  }
 }
 
 // --- Sub-votaciones y solicitudes: Juegos de Mesa & Reels de Instagram ---
@@ -7963,15 +9921,20 @@ function toggleClaimBoardGame(collabId, gameId) {
   const g = c.boardGames.find(x => String(x.id) === String(gameId));
   if (!g) return;
   const em = currentUser.email.toLowerCase();
+  let didClaim = false;
   if ((g.ownerEmail || "").toLowerCase() === em) {
     g.ownerEmail = "";
     g.ownerName = "";
   } else {
     g.ownerEmail = currentUser.email;
     g.ownerName = currentUser.name;
+    didClaim = true;
   }
   saveState();
   renderAll();
+  if (didClaim) {
+    triggerReactiveButton(`[data-claim-key="bg:${collabId}:${gameId}"]`, "pop");
+  }
 }
 
 function addBoardGameOption(e, collabId) {
@@ -8000,6 +9963,8 @@ function addBoardGameOption(e, collabId) {
   showToast(`"${name}" agregado a Juegos de Mesa`);
 }
 
+let editingInstagramReel = null; // { collabId, reelId }
+
 function toggleVoteInstagramReel(collabId, reelId) {
   if (!requireAuth()) return;
   const c = (collaborations || []).find(x => String(x.id) === String(collabId));
@@ -8009,24 +9974,61 @@ function toggleVoteInstagramReel(collabId, reelId) {
   if (!Array.isArray(r.votes)) r.votes = [];
   const em = currentUser.email.toLowerCase();
   const idx = r.votes.findIndex(v => (v || "").toLowerCase() === em);
+  const didVote = idx < 0;
   if (idx >= 0) r.votes.splice(idx, 1);
-  else r.votes.push(currentUser.email);
+  else r.votes.push(em);
+  sanitizeActivityVotes(c);
   saveState();
   renderAll();
+  if (didVote) {
+    triggerReactiveButton(`[data-vote-reel="${collabId}:${reelId}"]`, "pop");
+  }
 }
 
 function renameInstagramReel(collabId, reelId) {
+  editInstagramReelDesc(collabId, reelId);
+}
+
+function editInstagramReelDesc(collabId, reelId) {
+  if (!requireAuth()) return;
+  const isSame = editingInstagramReel &&
+    String(editingInstagramReel.collabId) === String(collabId) &&
+    String(editingInstagramReel.reelId) === String(reelId);
+  editingInstagramReel = isSame ? null : { collabId, reelId };
+  renderAll();
+  if (!isSame && typeof document !== "undefined") {
+    setTimeout(() => {
+      const ta = document.getElementById(`editReelDesc_${collabId}_${reelId}`);
+      if (ta) ta.focus();
+    }, 30);
+  }
+}
+
+function cancelEditInstagramReelDesc() {
+  editingInstagramReel = null;
+  renderAll();
+}
+
+function saveInstagramReelDesc(e, collabId, reelId) {
+  if (e && e.preventDefault) e.preventDefault();
   if (!requireAuth()) return;
   const c = (collaborations || []).find(x => String(x.id) === String(collabId));
   if (!c || !Array.isArray(c.reels)) return;
   const r = c.reels.find(x => String(x.id) === String(reelId));
   if (!r) return;
-  const next = window.prompt("Nombre corto de esta dinámica (ej. Reto de vasos, Telepatía):", r.title || "");
-  if (next && next.trim()) {
-    r.title = next.trim();
-    saveState();
-    renderAll();
-  }
+
+  const titleEl = document.getElementById(`editReelTitle_${collabId}_${reelId}`);
+  const descEl = document.getElementById(`editReelDesc_${collabId}_${reelId}`);
+  const matEl = document.getElementById(`editReelMaterials_${collabId}_${reelId}`);
+
+  if (titleEl && titleEl.value.trim()) r.title = titleEl.value.trim();
+  if (descEl) r.description = descEl.value.trim();
+  if (matEl) r.materials = matEl.value.trim();
+
+  editingInstagramReel = null;
+  saveState();
+  renderAll();
+  showToast("Descripción del jueguito guardada");
 }
 
 function addInstagramReelOption(e, collabId) {
@@ -8034,23 +10036,100 @@ function addInstagramReelOption(e, collabId) {
   if (!requireAuth()) return;
   const titleEl = document.getElementById(`newReelTitle_${collabId}`);
   const urlEl = document.getElementById(`newReelUrl_${collabId}`);
+  const descEl = document.getElementById(`newReelDesc_${collabId}`);
+  const matEl = document.getElementById(`newReelMaterials_${collabId}`);
   const url = urlEl ? urlEl.value.trim() : "";
   const title = (titleEl && titleEl.value.trim()) || "";
+  const description = (descEl && descEl.value.trim()) || "";
+  const materials = (matEl && matEl.value.trim()) || "";
   if (!url) return;
   const c = (collaborations || []).find(x => String(x.id) === String(collabId));
   if (!c) return;
   if (!Array.isArray(c.reels)) c.reels = [];
   c.reels.push({
     id: `ig_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
-    title: title || `Dinámica #${c.reels.length + 1} (Ver video)`,
+    title: title || `Dinámica #${c.reels.length + 1}`,
+    description,
+    materials,
     url,
-    votes: [currentUser.email]
+    votes: [currentUser.email.toLowerCase()]
   });
   if (titleEl) titleEl.value = "";
   if (urlEl) urlEl.value = "";
+  if (descEl) descEl.value = "";
+  if (matEl) matEl.value = "";
   saveState();
   renderAll();
-  showToast("Reel agregado para votación");
+  showToast("Dinámica agregada para votación");
+}
+
+function renderInstagramHub(collab, opts = {}) {
+  const reels = [...(collab.reels || [])].sort((a, b) => (b.votes || []).length - (a.votes || []).length);
+  const isDrawer = opts.context === "drawer";
+  const cardsHtml = reels.map(r => {
+    const vCount = (r.votes || []).length;
+    const voted = Boolean(currentUser && (r.votes || []).some(v => (v || "").toLowerCase() === currentUser.email.toLowerCase()));
+    const safeReelId = escapeHtmlSafe(String(r.id || "").replace(/\\/g, "\\\\").replace(/'/g, "\\'"));
+    const safeReelIdHtml = escapeHtmlSafe(String(r.id || ""));
+    const safeReelUrl = escapeHtmlSafe(/^https?:\/\//i.test(r.url || "") ? r.url : "#");
+    const isEditing = Boolean(
+      editingInstagramReel &&
+      String(editingInstagramReel.collabId) === String(collab.id) &&
+      String(editingInstagramReel.reelId) === String(r.id)
+    );
+    const descText = r.description && String(r.description).trim()
+      ? String(r.description).trim()
+      : "Toca Editar para escribir en 2–3 líneas cómo se juega esta dinámica.";
+    const matText = r.materials && String(r.materials).trim() ? String(r.materials).trim() : "";
+
+    return `
+      <div class="ig-reel-card ${voted ? "is-voted is-selected" : ""}">
+        <div class="ig-reel-card-head">
+          <button type="button" class="btn-vote-collab ${voted ? "is-voted" : ""}" data-vote-reel="${collab.id}:${safeReelIdHtml}" onclick="event.stopPropagation(); toggleVoteInstagramReel(${collab.id}, '${safeReelId}')" title="${voted ? "Quitar voto" : "Votar por esta dinámica"}">&#9650; ${vCount}</button>
+          <span class="ig-reel-check-pill">${voted ? "&#10003; Elegido" : "Votar"}</span>
+        </div>
+        <div class="ig-reel-card-title">${escapeHtmlSafe(r.title)}</div>
+        <p class="ig-reel-desc">${escapeHtmlSafe(descText)}</p>
+        ${matText ? `<span class="ig-reel-materials">Material: ${escapeHtmlSafe(matText)}</span>` : ""}
+        ${isEditing ? `
+          <form class="ig-reel-edit-form" onclick="event.stopPropagation()" onsubmit="saveInstagramReelDesc(event, ${collab.id}, '${safeReelId}')">
+            <input type="text" id="editReelTitle_${collab.id}_${safeReelIdHtml}" class="add-subitem-input" value="${escapeHtmlSafe(r.title || "")}" placeholder="Nombre corto..." />
+            <textarea id="editReelDesc_${collab.id}_${safeReelIdHtml}" class="ig-reel-edit-textarea" placeholder="Describe en 2–3 líneas cómo se juega...">${escapeHtmlSafe(r.description || "")}</textarea>
+            <input type="text" id="editReelMaterials_${collab.id}_${safeReelIdHtml}" class="add-subitem-input" value="${escapeHtmlSafe(r.materials || "")}" placeholder="Materiales (opcional)" />
+            <div style="display:flex; gap:6px; justify-content:flex-end;">
+              <button type="button" class="btn btn-secondary btn-sm" onclick="cancelEditInstagramReelDesc()">Cancelar</button>
+              <button type="submit" class="btn btn-pusio btn-sm">Guardar</button>
+            </div>
+          </form>
+        ` : ""}
+        <div class="ig-reel-footer">
+          <a href="${safeReelUrl}" target="_blank" rel="noopener noreferrer" class="ig-reel-link-btn" onclick="event.stopPropagation()">Ver Reel &#8599;</a>
+          <button type="button" class="ig-reel-edit-btn" onclick="event.stopPropagation(); editInstagramReelDesc(${collab.id}, '${safeReelId}')" title="Editar nombre o descripción">${isEditing ? "Cerrar" : "Editar"}</button>
+        </div>
+      </div>
+    `;
+  }).join("");
+
+  return `
+    <div class="${isDrawer ? "drawer-section-block" : "special-subhub-box"}">
+      <div class="${isDrawer ? "drawer-section-head" : "special-subhub-head"}">
+        <span>Jueguitos de Insta (${reels.length})</span>
+        <span class="drawer-quiet-note">Lee las reglas y vota</span>
+      </div>
+      <div class="ig-reels-cards-grid">${cardsHtml}</div>
+      <form class="add-subitem-row" style="margin-top:12px; flex-direction:column; align-items:stretch; gap:8px;" onsubmit="addInstagramReelOption(event, ${collab.id})">
+        <div style="display:flex; gap:8px; flex-wrap:wrap;">
+          <input type="url" id="newReelUrl_${collab.id}" class="add-subitem-input" placeholder="Pegar link de Instagram Reel..." required style="flex:1 1 200px;">
+          <input type="text" id="newReelTitle_${collab.id}" class="add-subitem-input" placeholder="Nombre corto (opcional)" style="flex:1 1 150px;">
+          <input type="text" id="newReelMaterials_${collab.id}" class="add-subitem-input" placeholder="Materiales (opcional)" style="flex:1 1 150px;">
+        </div>
+        <textarea id="newReelDesc_${collab.id}" class="ig-reel-add-desc" placeholder="Describe en 2–3 líneas cómo se juega este reto..." rows="2"></textarea>
+        <div style="display:flex; justify-content:flex-end;">
+          <button type="submit" class="btn btn-secondary btn-sm">+ Agregar jueguito</button>
+        </div>
+      </form>
+    </div>
+  `;
 }
 
 const FOOD_CATEGORY_REGEX = /comida|comer|cena|cenar|almuerz|desayun|brunch|botana|snack|postre|pastel|brownie|helado|galleta|fruta|pizza|carne|asado|asada|parrilla|arrachera|rib|sirloin|bistec|costilla|taco|taquiza|pastor|cochinita|birria|tamal|panucho|salbut|marquesita|esquite|elote|hamburguesa|burger|hot\s*dog|dogos?|salchicha|chorizo|chistorra|ceviche|aguachile|camar[oó]n|pescado|marisco|pulpo|pollo|alita|boneless|nugget|pasta|lasa[ñn]a|espagueti|chilaquil|mollete|huevo|hot\s*cake|waffle|sandwich|s[aá]ndwich|torta|quesadilla|empanada|guacamole|totopo|salsa|queso|bebida|refresco|cerveza|chela|alcohol|coctel|michelada|barra|hielera|hielo|caf[eé]|chocolate|horchata|jamaica|agua/i;
@@ -8088,21 +10167,78 @@ function setCollabCategory(collabId, newCategory) {
 
 window.setCollabCategory = setCollabCategory;
 
-// --- Conmutador de 4 Pestañas Ultra-Minimalistas ---
-let activeMainTab = "tab-plan";
+// --- Conmutador de 6 Pestañas (Resumen primero) ---
+const MAIN_TAB_ALIAS_MAP = {
+  "tab-plan": "tab-decide",
+  "tab-people": "tab-group"
+};
+const VALID_MAIN_TABS = new Set(["tab-summary", "tab-decide", "tab-bring", "tab-expenses", "tab-cars", "tab-group"]);
+let activeMainTab = "tab-summary";
 
 function setActiveMainTab(tabId) {
-  activeMainTab = tabId || "tab-plan";
+  const mapped = MAIN_TAB_ALIAS_MAP[tabId] || tabId || "tab-summary";
+  activeMainTab = VALID_MAIN_TABS.has(mapped) ? mapped : "tab-summary";
+
   document.querySelectorAll("[data-main-tab-btn]").forEach(btn => {
     btn.classList.toggle("active", btn.getAttribute("data-main-tab-btn") === activeMainTab);
   });
   document.querySelectorAll("[data-main-tab-pane]").forEach(pane => {
     pane.classList.toggle("hidden", pane.getAttribute("data-main-tab-pane") !== activeMainTab);
   });
-  if (activeMainTab === "tab-summary" && typeof renderVisualSummarySection === "function") {
-    renderVisualSummarySection();
+
+  if (activeMainTab === "tab-summary") {
+    if (typeof renderVisualSummarySection === "function") {
+      renderVisualSummarySection();
+    }
+  } else if (activeMainTab === "tab-decide") {
+    renderDecideBoard();
+  } else if (activeMainTab === "tab-bring") {
+    renderBringTab();
+  } else if (activeMainTab === "tab-expenses") {
+    renderExpensesSection();
+  } else if (activeMainTab === "tab-cars") {
+    renderCarsSection();
+  } else if (activeMainTab === "tab-group") {
+    renderCrewAvatarBoard();
+    renderContestSubmissions();
+    renderContestRewards();
   }
-  window.scrollTo({ top: 0, behavior: "smooth" });
+  if (typeof window.scrollTo === "function") {
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }
+}
+
+function syncOrganizeScheduleUI() {
+  const orgMod = getOrganizeScheduleModule();
+  const isOrgMode = orgMod ? orgMod.isOrganizeScheduleMode() : false;
+  const toggleBtn = document.getElementById("btnToggleOrganizeSchedule");
+  if (toggleBtn) {
+    toggleBtn.setAttribute("aria-pressed", isOrgMode ? "true" : "false");
+    toggleBtn.classList.toggle("is-active", isOrgMode);
+    toggleBtn.textContent = isOrgMode ? "Listo de organizar" : "Organizar horario";
+  }
+  const boardRoot = document.getElementById("chronologicalBoardRoot");
+  if (boardRoot) {
+    boardRoot.classList.toggle("is-organize-mode", isOrgMode);
+  }
+}
+
+function toggleOrganizeScheduleModeAction() {
+  const orgMod = getOrganizeScheduleModule();
+  if (!orgMod) return;
+  const next = orgMod.toggleOrganizeScheduleMode();
+  if (next && agendaBoardView === "proposed") {
+    setAgendaBoardView("all");
+  } else {
+    syncOrganizeScheduleUI();
+    renderDecideBoard();
+  }
+  showToast(next ? "Modo organizar horario activo: mantén o arrastra desde ⋮⋮ para reordenar" : "Horario guardado");
+}
+
+function renderDecideBoard() {
+  syncOrganizeScheduleUI();
+  return renderChronologicalBoard();
 }
 
 // Fecha límite para cerrar decisiones del plan (4 días antes de la posada)
@@ -8144,10 +10280,38 @@ function renderChronologicalBoard() {
 
   const confirmedPlans = activePlans.filter(c => c.decisionStatus === "confirmed" && matchesTypeFilter(c));
 
+  const buildMealProgress = (label, stageKey) => {
+    const confirmedMeals = activePlans.filter(c => c.decisionStatus === "confirmed" && (c.stage || "stage2") === stageKey && isFoodPlan(c));
+    if (confirmedMeals.length > 0) {
+      let total = 0;
+      let claimed = 0;
+      confirmedMeals.forEach(m => {
+        (m.items || []).forEach(it => {
+          total += 1;
+          if (getItemClaimers(it).length > 0) claimed += 1;
+        });
+      });
+      const pct = total > 0 ? Math.round((claimed / total) * 100) : 100;
+      const isComplete = total === 0 || claimed === total;
+      const statusText = isComplete ? "Completa ✓" : `${claimed}/${total} insumos listos · ${pct}%`;
+      return { label, decided: true, total, claimed, pct, isComplete, statusText };
+    }
+    const proposedCount = activePlans.filter(c => c.decisionStatus !== "confirmed" && (c.stage || "stage2") === stageKey && isFoodPlan(c)).length;
+    return {
+      label,
+      decided: false,
+      total: 0,
+      claimed: 0,
+      pct: 0,
+      isComplete: false,
+      statusText: proposedCount > 0 ? "En votación" : "Por definir"
+    };
+  };
+
   const mealSlots = [
-    { label: "Almuerzo Sáb", decided: activePlans.some(c => c.decisionStatus === "confirmed" && (c.stage || "stage2") === "stage1" && isFoodPlan(c)) },
-    { label: "Cena Sáb",     decided: activePlans.some(c => c.decisionStatus === "confirmed" && (c.stage || "stage2") === "stage2" && isFoodPlan(c)) },
-    { label: "Desayuno Dom", decided: activePlans.some(c => c.decisionStatus === "confirmed" && (c.stage || "stage2") === "stage3" && isFoodPlan(c)) }
+    buildMealProgress("Almuerzo Sáb", "stage1"),
+    buildMealProgress("Cena Sáb", "stage2"),
+    buildMealProgress("Desayuno Dom", "stage3")
   ];
   const pendingMealsCount = mealSlots.filter(ms => !ms.decided).length;
   const deadline = getDecisionDeadlineInfo();
@@ -8168,10 +10332,15 @@ function renderChronologicalBoard() {
       `;
     } else {
       const mealPillsHtml = mealSlots.map(ms => `
-        <span class="bring-meal-chip ${ms.decided ? "is-decided" : "is-pending"}" style="cursor:default;">
-          <span>${ms.decided ? "&#10003;" : "&#9675;"}</span>
-          <span>${ms.label}</span>
-        </span>
+        <div class="meal-progress-pill ${ms.isComplete ? "is-complete" : ""}">
+          <div class="meal-progress-meta">
+            <span>${ms.label}</span>
+            <small>${escapeHtmlSafe(ms.statusText)}</small>
+          </div>
+          <div class="meal-progress-track">
+            <div class="meal-progress-fill" style="width:${ms.pct}%;"></div>
+          </div>
+        </div>
       `).join("");
 
       const { approve, reject } = getDecisionVoteThresholds();
@@ -8184,13 +10353,14 @@ function renderChronologicalBoard() {
         const hasDownvoted = Boolean(myEm && downvotes.some(v => (v || "").toLowerCase() === myEm));
         return `
           <div class="itinerary-pending-row">
-            <button type="button" class="itinerary-pending-main" onclick="openPlanDetailDrawer(${p.id})">
-              <span class="itinerary-pending-time">${p.approxTime || blk.defaultTime}</span>
-              <span class="itinerary-pending-title">${p.title}</span>
+            <button type="button" class="itinerary-pending-main" onclick="openActivityDetailDrawer(${p.id})">
+              <span class="itinerary-pending-time">${escapeHtmlSafe(p.approxTime || blk.defaultTime)}</span>
+              <span class="itinerary-pending-title">${escapeHtmlSafe(p.title)}</span>
             </button>
             <div class="itinerary-pending-actions">
-              <button type="button" class="btn-vote-collab ${hasVoted ? "is-voted" : ""}" onclick="toggleVoteCollab(${p.id})" title="Votar a favor (${approve} aprueban)">&#9650; ${votes.length}/${approve}</button>
+              <button type="button" class="btn-vote-collab ${hasVoted ? "is-voted" : ""}" data-vote-collab-id="${p.id}" onclick="toggleVoteCollab(${p.id})" title="Votar a favor (${approve} aprueban)">&#9650; ${votes.length}/${approve}</button>
               <button type="button" class="btn-vote-collab is-downvote ${hasDownvoted ? "is-downvoted" : ""}" onclick="toggleDownvoteCollab(${p.id})" title="Votar en contra (${reject} descartan)">&#9660; ${downvotes.length}/${reject}</button>
+              <button type="button" class="timeline-edit-pencil-btn" onclick="event.stopPropagation(); openPlanDetailDrawer(${p.id}, true)" title="Editar propuesta">&#9998;</button>
             </div>
           </div>
         `;
@@ -8201,7 +10371,7 @@ function renderChronologicalBoard() {
             const inBlock = pendingPlans.filter(p => (p.stage || "stage2") === blk.key);
             if (inBlock.length === 0) return "";
             return `
-              <div class="itinerary-pending-group">
+              <div class="itinerary-pending-group decide-block-${blk.key} is-stage-${blk.key}">
                 <div class="itinerary-pending-group-head">
                   <span>${blk.dayShort} · ${blk.moment}</span>
                   <span>${inBlock.length}</span>
@@ -8235,100 +10405,104 @@ function renderChronologicalBoard() {
   }
 
   // BLOQUE 2: YA LISTO EN EL ITINERARIO (SOLO LO CONFIRMADO, EN LÍNEA DE TIEMPO POR DÍA Y MOMENTO)
-  const confirmedHeader = document.createElement("div");
-  confirmedHeader.className = "itinerary-section-kicker is-confirmed-kicker";
-  confirmedHeader.innerHTML = `
-    <div class="itinerary-kicker-left">
-      <span class="bring-step-num is-solid">2</span>
-      <strong>Ya listo en el itinerario</strong>
-      <span class="itinerary-kicker-count">${confirmedPlans.length} confirmada${confirmedPlans.length === 1 ? "" : "s"}</span>
-    </div>
-  `;
-  boardRoot.appendChild(confirmedHeader);
-
+  const orgMod = getOrganizeScheduleModule();
+  const isOrganizeActive = Boolean(orgMod && orgMod.isOrganizeScheduleMode());
   const isStrictFilter = agendaBoardView !== "all";
   let totalVisibleCards = 0;
 
-  SCHEDULE_DAYS.forEach(dayInfo => {
-    const dayBlocks = SCHEDULE_BLOCKS.filter(b => b.day === dayInfo.key);
-    const daySection = document.createElement("div");
-    daySection.className = `timeline-day-group is-day-${dayInfo.key}`;
-
-    let dayVisibleCount = 0;
-    const blocksFrag = document.createDocumentFragment();
-
-    dayBlocks.forEach(block => {
-      const blockPlans = confirmedPlans
-        .filter(c => (c.stage || "stage2") === block.key)
-        .sort((a, b) => {
-          const ta = parseTimeToMinutes(a.approxTime || block.defaultTime);
-          const tb = parseTimeToMinutes(b.approxTime || block.defaultTime);
-          if (ta !== tb) return ta - tb;
-          const oa = typeof a.sortOrder === "number" ? a.sortOrder : 999;
-          const ob = typeof b.sortOrder === "number" ? b.sortOrder : 999;
-          if (oa !== ob) return oa - ob;
-          return ((b.votes || []).length - (a.votes || []).length);
-        });
-
-      dayVisibleCount += blockPlans.length;
-      totalVisibleCards += blockPlans.length;
-
-      const section = document.createElement("div");
-      const hideWhenEmpty = blockPlans.length === 0;
-      section.className = `schedule-block-drop timeline-moment-block ${block.theme} ${hideWhenEmpty ? "is-empty-filtered" : ""}`;
-      section.setAttribute("data-schedule-block", block.key);
-      section.ondragover = handleScheduleBlockDragOver;
-      section.ondragleave = handleScheduleBlockDragLeave;
-      section.ondrop = (e) => handleScheduleBlockDrop(e, block.key);
-
-      section.innerHTML = `
-        <div class="timeline-moment-head">
-          <div class="timeline-moment-identity">
-            <span class="timeline-moment-icon" style="color:${block.accent};">${SCHEDULE_BLOCK_ICONS[block.key] || ""}</span>
-            <span class="timeline-moment-badge">${block.moment}</span>
-            <span class="timeline-moment-range">${block.range}</span>
-            <span class="timeline-moment-sub">${block.subtitle}</span>
-          </div>
-          <span class="schedule-block-count">${blockPlans.length}</span>
-        </div>
-        <div class="timeline-rail-list" id="scheduleCards_${block.key}"></div>
-      `;
-
-      const railWrap = section.querySelector(`#scheduleCards_${block.key}`);
-      if (blockPlans.length === 0) {
-        railWrap.innerHTML = `<div class="schedule-empty-drop">Arrastra aquí una actividad</div>`;
-      } else {
-        blockPlans.forEach(plan => {
-          railWrap.appendChild(createTimelineActivityRow(plan, block));
-        });
-      }
-
-      blocksFrag.appendChild(section);
-    });
-
-    if (dayVisibleCount === 0) {
-      daySection.classList.add("is-empty-filtered");
-    }
-
-    daySection.innerHTML = `
-      <div class="timeline-day-banner">
-        <span class="timeline-day-name">${dayInfo.label}</span>
-        <span class="timeline-day-line" aria-hidden="true"></span>
-        <span class="timeline-day-sub">${dayInfo.subtitle}</span>
+  if (agendaBoardView !== "proposed") {
+    const confirmedHeader = document.createElement("div");
+    confirmedHeader.className = "itinerary-section-kicker is-confirmed-kicker";
+    confirmedHeader.innerHTML = `
+      <div class="itinerary-kicker-left">
+        <span class="bring-step-num is-solid">2</span>
+        <strong>Ya listo en el itinerario</strong>
+        <span class="itinerary-kicker-count">${confirmedPlans.length} confirmada${confirmedPlans.length === 1 ? "" : "s"}</span>
       </div>
     `;
-    daySection.appendChild(blocksFrag);
-    boardRoot.appendChild(daySection);
-  });
+    boardRoot.appendChild(confirmedHeader);
 
-  if (totalVisibleCards === 0) {
-    const emptyBox = document.createElement("div");
-    emptyBox.className = "schedule-empty-drop";
-    emptyBox.style.padding = "22px 16px";
-    emptyBox.innerHTML = isStrictFilter
-      ? `Aún no hay actividades confirmadas en este filtro. <button type="button" class="btn btn-secondary btn-sm" style="margin-left:8px;" onclick="setAgendaBoardView('all')">Ver todo</button>`
-      : `Aún no hay actividades confirmadas. Pulsa <strong>✓ Sí va</strong> arriba para fijar las primeras en el itinerario.`;
-    boardRoot.appendChild(emptyBox);
+    SCHEDULE_DAYS.forEach(dayInfo => {
+      const dayBlocks = SCHEDULE_BLOCKS.filter(b => b.day === dayInfo.key);
+      const daySection = document.createElement("div");
+      daySection.className = `timeline-day-group is-day-${dayInfo.key}`;
+
+      let dayVisibleCount = 0;
+      const blocksFrag = document.createDocumentFragment();
+
+      dayBlocks.forEach(block => {
+        const blockPlans = confirmedPlans
+          .filter(c => (c.stage || "stage2") === block.key)
+          .sort((a, b) => {
+            const oa = typeof a.sortOrder === "number" ? a.sortOrder : 9999;
+            const ob = typeof b.sortOrder === "number" ? b.sortOrder : 9999;
+            if (oa !== ob) return oa - ob;
+            const ta = parseTimeToMinutes(a.approxTime || block.defaultTime);
+            const tb = parseTimeToMinutes(b.approxTime || block.defaultTime);
+            if (ta !== tb) return ta - tb;
+            return ((b.votes || []).length - (a.votes || []).length);
+          });
+
+        dayVisibleCount += blockPlans.length;
+        totalVisibleCards += blockPlans.length;
+
+        const section = document.createElement("div");
+        const hideWhenEmpty = !isOrganizeActive && blockPlans.length === 0;
+        section.className = `schedule-block-drop timeline-moment-block ${block.theme} decide-block-${block.key} is-stage-${block.key} ${hideWhenEmpty ? "is-empty-filtered" : ""}`;
+        section.setAttribute("data-schedule-block", block.key);
+        section.ondragover = handleScheduleBlockDragOver;
+        section.ondragleave = handleScheduleBlockDragLeave;
+        section.ondrop = (e) => handleScheduleBlockDrop(e, block.key);
+
+        section.innerHTML = `
+          <div class="timeline-moment-head">
+            <div class="timeline-moment-identity">
+              <span class="timeline-moment-icon" style="color:${block.accent};">${SCHEDULE_BLOCK_ICONS[block.key] || ""}</span>
+              <span class="timeline-moment-badge">${block.moment}</span>
+              <span class="timeline-moment-range">${block.range}</span>
+              <span class="timeline-moment-sub">${block.subtitle}</span>
+            </div>
+            <span class="schedule-block-count">${blockPlans.length}</span>
+          </div>
+          <div class="timeline-rail-list" id="scheduleCards_${block.key}"></div>
+        `;
+
+        const railWrap = section.querySelector(`#scheduleCards_${block.key}`);
+        if (blockPlans.length === 0) {
+          railWrap.innerHTML = `<div class="schedule-empty-drop">Arrastra aquí una actividad</div>`;
+        } else {
+          blockPlans.forEach(plan => {
+            railWrap.appendChild(createTimelineActivityRow(plan, block));
+          });
+        }
+
+        blocksFrag.appendChild(section);
+      });
+
+      if (!isOrganizeActive && dayVisibleCount === 0) {
+        daySection.classList.add("is-empty-filtered");
+      }
+
+      daySection.innerHTML = `
+        <div class="timeline-day-banner">
+          <span class="timeline-day-name">${dayInfo.label}</span>
+          <span class="timeline-day-line" aria-hidden="true"></span>
+          <span class="timeline-day-sub">${dayInfo.subtitle}</span>
+        </div>
+      `;
+      daySection.appendChild(blocksFrag);
+      boardRoot.appendChild(daySection);
+    });
+
+    if (totalVisibleCards === 0 && !isOrganizeActive) {
+      const emptyBox = document.createElement("div");
+      emptyBox.className = "schedule-empty-drop";
+      emptyBox.style.padding = "22px 16px";
+      emptyBox.innerHTML = isStrictFilter
+        ? `Aún no hay actividades confirmadas en este filtro. <button type="button" class="btn btn-secondary btn-sm" style="margin-left:8px;" onclick="setAgendaBoardView('all')">Ver todo</button>`
+        : `Aún no hay actividades confirmadas. Vota arriba para fijar las primeras en el itinerario.`;
+      boardRoot.appendChild(emptyBox);
+    }
   }
 
   if (typeof syncPlanSubViewUI === "function") {
@@ -8339,6 +10513,12 @@ function renderChronologicalBoard() {
   }
 
   if (cancelledCountEl) cancelledCountEl.textContent = String(cancelledPlans.length);
+  const cancelledDrawer = document.getElementById("cancelledPlansDrawer");
+  if (cancelledDrawer) {
+    cancelledDrawer.ondragover = handleScheduleBlockDragOver;
+    cancelledDrawer.ondragleave = handleScheduleBlockDragLeave;
+    cancelledDrawer.ondrop = (e) => handleScheduleBlockDrop(e, "cancelled");
+  }
   if (cancelledContainer) {
     if (cancelledPlans.length === 0) {
       cancelledContainer.innerHTML = `<div style="font-size:0.78rem; color:var(--ink-muted); padding:8px 0;">Ninguna actividad descartada todavía.</div>`;
@@ -8346,8 +10526,8 @@ function renderChronologicalBoard() {
       cancelledContainer.innerHTML = cancelledPlans.map(c => `
         <div class="cancelled-plan-row">
           <div>
-            <strong>${c.title}</strong>
-            <span class="expense-rank-sub" style="margin-left:8px;">${c.category}</span>
+            <strong>${escapeHtmlSafe(c.title)}</strong>
+            <span class="expense-rank-sub" style="margin-left:8px;">${escapeHtmlSafe(c.category)}</span>
           </div>
           <button type="button" class="btn btn-secondary btn-sm" onclick="setCollabDecisionStatus(${c.id}, 'proposed')">Reactivar</button>
         </div>
@@ -8389,9 +10569,9 @@ function createChronologicalPlanCard(collab, block) {
         <div class="plan-ultra-title-wrap">
           <div class="plan-ultra-title-row">
             ${isConfirmed ? `<span class="plan-chosen-dot" title="Actividad elegida"></span>` : ""}
-            <h4 class="plan-card-title">${collab.title}</h4>
+            <h4 class="plan-card-title">${escapeHtmlSafe(collab.title)}</h4>
           </div>
-          <span class="plan-ultra-meta" style="color:${block.accent};">${collab.approxTime || block.defaultTime}${isConfirmed ? " · Elegida" : ""}</span>
+          <span class="plan-ultra-meta" style="color:${block.accent};">${escapeHtmlSafe(collab.approxTime || block.defaultTime)}${isConfirmed ? " · Elegida" : ""}</span>
         </div>
       </div>
       <div class="plan-ultra-right">
@@ -8421,8 +10601,6 @@ function createChronologicalPlanCard(collab, block) {
           ${isConfirmed ? "✓ Elegida" : "Elegir"}
         </button>
         <button type="button" class="plan-mini-btn is-cancel-btn" onclick="setCollabDecisionStatus(${collab.id}, 'cancelled')">Descartar</button>
-        <button type="button" class="plan-mini-btn" onclick="moveCollabOrder(${collab.id}, -1)" title="Subir">&#8593;</button>
-        <button type="button" class="plan-mini-btn" onclick="moveCollabOrder(${collab.id}, 1)" title="Bajar">&#8595;</button>
       </div>
     `;
     bodyEl.insertBefore(ctrlBar, bodyEl.firstChild);
@@ -8444,11 +10622,11 @@ function createChronologicalPlanCard(collab, block) {
           return `
             <div class="subhub-row">
               <div class="subhub-row-left">
-                <button type="button" class="btn-vote-collab ${voted ? "is-voted" : ""}" onclick="toggleVoteBoardGame(${collab.id}, '${g.id}')">&#9650; ${vCount}</button>
-                <span class="subhub-row-title">${g.name}</span>
+                <button type="button" class="btn-vote-collab ${voted ? "is-voted" : ""}" onclick="toggleVoteBoardGame(${collab.id}, '${escapeHtmlSafe(String(g.id || "").replace(/\\/g, "\\\\").replace(/'/g, "\\'"))}')">&#9650; ${vCount}</button>
+                <span class="subhub-row-title">${escapeHtmlSafe(g.name)}</span>
               </div>
-              <button type="button" class="plan-mini-btn ${g.ownerName ? "is-confirmed-btn" : ""}" onclick="toggleClaimBoardGame(${collab.id}, '${g.id}')">
-                ${g.ownerName ? (isMineOwner ? `${g.ownerName} (Tú)` : g.ownerName) : "Yo lo llevo"}
+              <button type="button" class="plan-mini-btn ${g.ownerName ? "is-confirmed-btn" : ""}" onclick="toggleClaimBoardGame(${collab.id}, '${escapeHtmlSafe(String(g.id || "").replace(/\\/g, "\\\\").replace(/'/g, "\\'"))}')">
+                ${g.ownerName ? (isMineOwner ? `${escapeHtmlSafe(g.ownerName)} (Tú)` : escapeHtmlSafe(g.ownerName)) : "Yo lo llevo"}
               </button>
             </div>
           `;
@@ -8462,40 +10640,13 @@ function createChronologicalPlanCard(collab, block) {
     bodyEl.insertBefore(hub, bodyEl.firstChild);
   }
 
-  // Si es Hub de Dinámicas de Instagram: inyectar los 10 reels votables + agregar más links
+  // Si es Hub de Dinámicas de Instagram: inyectar tarjetas legibles + edición inline
   if (bodyEl && collab.specialType === "instagram_hub") {
-    const reels = [...(collab.reels || [])].sort((a, b) => (b.votes || []).length - (a.votes || []).length);
-    const hub = document.createElement("div");
-    hub.className = "special-subhub-box";
-    hub.innerHTML = `
-      <div class="special-subhub-head">
-        <strong>Reels propuestos (${reels.length}) &bull; Mira y vota</strong>
-      </div>
-      <div class="special-subhub-list">
-        ${reels.map(r => {
-          const vCount = (r.votes || []).length;
-          const voted = Boolean(currentUser && (r.votes || []).some(v => (v || "").toLowerCase() === currentUser.email.toLowerCase()));
-          return `
-            <div class="subhub-row">
-              <div class="subhub-row-left">
-                <button type="button" class="btn-vote-collab ${voted ? "is-voted" : ""}" onclick="toggleVoteInstagramReel(${collab.id}, '${r.id}')">&#9650; ${vCount}</button>
-                <span class="subhub-row-title">${r.title}</span>
-              </div>
-              <div style="display:flex; gap:6px; align-items:center;">
-                <a href="${r.url}" target="_blank" rel="noopener noreferrer" class="plan-mini-btn" style="text-decoration:none;">Ver Reel &#8599;</a>
-                <button type="button" class="plan-mini-btn" onclick="renameInstagramReel(${collab.id}, '${r.id}')" title="Poner nombre corto a este reto">Nombrar</button>
-              </div>
-            </div>
-          `;
-        }).join("")}
-      </div>
-      <form class="add-subitem-row" style="flex-wrap:wrap;" onsubmit="addInstagramReelOption(event, ${collab.id})">
-        <input type="url" id="newReelUrl_${collab.id}" class="add-subitem-input" placeholder="Pegar link de Instagram Reel..." required>
-        <input type="text" id="newReelTitle_${collab.id}" class="add-subitem-input" placeholder="Nombre corto (opcional)" style="max-width:170px;">
-        <button type="submit" class="btn btn-sm">+ Link</button>
-      </form>
-    `;
-    bodyEl.insertBefore(hub, bodyEl.firstChild);
+    const hubWrap = document.createElement("div");
+    hubWrap.innerHTML = renderInstagramHub(collab, { context: "card" });
+    if (hubWrap.firstElementChild) {
+      bodyEl.insertBefore(hubWrap.firstElementChild, bodyEl.firstChild);
+    }
   }
 
   return card;
@@ -8537,26 +10688,22 @@ function syncPlanSubViewUI() {
 }
 
 function setPlanSubView(mode = "itinerary") {
-  planSubView = mode === "bring" ? "bring" : "itinerary";
-  try { localStorage.setItem("posada_plan_subview_v5", planSubView); } catch (e) {}
-  syncPlanSubViewUI();
-  if (planSubView === "bring") {
-    renderUnifiedBringList();
-  } else {
-    renderAgendaBoards();
-  }
+  setActiveMainTab(mode === "bring" ? "tab-bring" : "tab-decide");
 }
 
 function setBringFilter(mode = "missing") {
   bringFilter = ["missing", "mine", "all"].includes(mode) ? mode : "missing";
-  renderUnifiedBringList();
+  renderBringTab();
 }
 
 function createTimelineActivityRow(collab, block) {
   const row = document.createElement("div");
   const isConfirmed = collab.decisionStatus === "confirmed";
   const votes = Array.isArray(collab.votes) ? collab.votes : [];
-  const hasVoted = Boolean(currentUser && votes.some(v => (v || "").toLowerCase() === currentUser.email.toLowerCase()));
+  const downvotes = Array.isArray(collab.downvotes) ? collab.downvotes : [];
+  const myEmail = (currentUser && currentUser.email || "").toLowerCase();
+  const hasVoted = Boolean(myEmail && votes.some(v => (v || "").toLowerCase() === myEmail));
+  const hasDownvoted = Boolean(myEmail && downvotes.some(v => (v || "").toLowerCase() === myEmail));
   const items = Array.isArray(collab.items) ? collab.items : [];
   const totalItems = items.length;
   const claimedItems = items.filter(i => getItemClaimers(i).length > 0).length;
@@ -8582,27 +10729,50 @@ function createTimelineActivityRow(collab, block) {
   }
 
   const timeLabel = collab.approxTime || block.defaultTime;
+  const orgMod = getOrganizeScheduleModule();
+  const cardProps = orgMod ? orgMod.getCardProps(collab.id, collab.stage) : { isOrganizeMode: false, draggable: false };
+  const dragHandleHtml = (cardProps.isOrganizeMode && orgMod && typeof orgMod.renderDragHandleHtml === "function")
+    ? orgMod.renderDragHandleHtml(collab.id)
+    : "";
+  const quickControlsHtml = orgMod ? orgMod.renderQuickControlsHtml(collab.id, collab.stage, SCHEDULE_BLOCKS) : "";
 
-  row.className = `timeline-activity-row ${block.theme} ${isConfirmed ? "is-decision-confirmed" : ""}`;
-  row.setAttribute("draggable", "true");
-  row.ondragstart = (e) => handlePlanCardDragStart(e, collab.id);
-  row.ondragend = handlePlanCardDragEnd;
-  row.onclick = () => openPlanDetailDrawer(collab.id);
+  row.className = `timeline-activity-row ${block.theme} ${isConfirmed ? "is-decision-confirmed" : ""} ${cardProps.isOrganizeMode ? "is-organize-mode" : ""}`;
+  row.setAttribute("data-collab-id", String(collab.id));
+  row.setAttribute("data-stage", block.key);
+  if (cardProps.draggable) {
+    row.setAttribute("draggable", "true");
+    row.ondragstart = (e) => handlePlanCardDragStart(e, collab.id);
+    row.ondragend = handlePlanCardDragEnd;
+    row.ondragover = (e) => handlePlanRowDragOver(e, collab.id);
+    row.ondragleave = handlePlanRowDragLeave;
+    row.ondrop = (e) => handlePlanRowDrop(e, collab.id, block.key);
+  }
+  if (cardProps.isOrganizeMode) {
+    row.onpointerdown = (e) => handleTimelineRowPointerDown(e, collab.id);
+  }
+  row.onclick = () => {
+    if (Date.now() < suppressNextCardClickUntil) return;
+    openPlanDetailDrawer(collab.id);
+  };
 
   row.innerHTML = `
     <div class="timeline-time-col">
-      <span class="timeline-clock-pill" style="color:${block.accent};">${timeLabel}</span>
+      <span class="timeline-clock-pill" style="color:${block.accent};">${escapeHtmlSafe(timeLabel)}</span>
       <span class="timeline-node-dot" style="background:${block.accent};"></span>
     </div>
     <div class="timeline-main-col">
       <div class="timeline-title-line">
         ${isConfirmed ? `<span class="plan-chosen-dot" title="Actividad elegida"></span>` : ""}
-        <span class="timeline-activity-title">${collab.title}</span>
+        <span class="timeline-activity-title">${escapeHtmlSafe(collab.title)}</span>
       </div>
       <span class="timeline-activity-sub ${statusTone}">${statusSubtext}</span>
     </div>
     <div class="timeline-right-col">
-      <button type="button" class="btn-vote-collab ${hasVoted ? "is-voted" : ""}" onclick="event.stopPropagation(); toggleVoteCollab(${collab.id})" title="${hasVoted ? "Quitar voto" : "Votar"}">&#9650; ${votes.length}</button>
+      ${dragHandleHtml}
+      ${quickControlsHtml}
+      <button type="button" class="btn-vote-collab ${hasVoted ? "is-voted" : ""}" data-vote-collab-id="${collab.id}" onclick="event.stopPropagation(); toggleVoteCollab(${collab.id})" title="${hasVoted ? "Quitar voto a favor" : "Votar a favor"}">&#9650; ${votes.length}</button>
+      <button type="button" class="btn-vote-collab is-downvote ${hasDownvoted ? "is-downvoted" : ""}" onclick="event.stopPropagation(); toggleDownvoteCollab(${collab.id})" title="${hasDownvoted ? "Quitar voto en contra" : "Votar en contra"}">&#9660; ${downvotes.length}</button>
+      <button type="button" class="timeline-edit-pencil-btn" onclick="event.stopPropagation(); openPlanDetailDrawer(${collab.id}, true)" title="Editar actividad">&#9998;</button>
       <span class="timeline-open-chevron" aria-hidden="true">&#8250;</span>
     </div>
   `;
@@ -8630,7 +10800,7 @@ function renderPlanDetailDrawer() {
   const block = SCHEDULE_BLOCKS.find(b => b.key === (collab.stage || "stage2")) || SCHEDULE_BLOCKS[1];
   const timeVal = collab.approxTime || block.defaultTime;
   if (lbl) {
-    lbl.innerHTML = `<span class="drawer-time-dot" style="background:${block.accent};"></span>${block.dayShort.toUpperCase()} &middot; ${timeVal} &middot; ${block.moment.toUpperCase()}`;
+    lbl.innerHTML = `<span class="drawer-time-dot" style="background:${block.accent};"></span>${block.dayShort.toUpperCase()} &middot; ${escapeHtmlSafe(timeVal)} &middot; ${block.moment.toUpperCase()}`;
   }
   if (editBtn) {
     editBtn.classList.toggle("is-active", drawerEditMode);
@@ -8641,23 +10811,32 @@ function renderPlanDetailDrawer() {
   const isConfirmed = collab.decisionStatus === "confirmed";
   const isFood = (collab.category || "").toLowerCase().includes("comida") || (collab.category || "").toLowerCase().includes("bebida");
   const votes = Array.isArray(collab.votes) ? collab.votes : [];
-  const hasVoted = Boolean(currentUser && votes.some(v => (v || "").toLowerCase() === currentUser.email.toLowerCase()));
+  const downvotes = Array.isArray(collab.downvotes) ? collab.downvotes : [];
+  const myEm = (currentUser && currentUser.email || "").toLowerCase();
+  const hasVoted = Boolean(myEm && votes.some(v => (v || "").toLowerCase() === myEm));
+  const hasDownvoted = Boolean(myEm && downvotes.some(v => (v || "").toLowerCase() === myEm));
   const canManage = canManagePlan(collab);
   const items = Array.isArray(collab.items) ? collab.items : [];
   const claimedCount = items.filter(i => getItemClaimers(i).length > 0).length;
   const isAllComplete = items.length > 0 && claimedCount === items.length;
 
+  const collabCatKey = classifyUnifiedCategorySafe(collab.title || "", { planCategory: collab.category || "" });
+  const collabCatMeta = getCategoryMetaSafe(collabCatKey);
+
   // Cabecera limpia del detalle
   let html = `
     <div class="drawer-clean-head">
       <div class="drawer-clean-title-wrap">
-        <h3 class="drawer-clean-title">${collab.title}</h3>
+        <h3 class="drawer-clean-title">${escapeHtmlSafe(collab.title)}</h3>
         <div class="drawer-clean-meta">
           ${isConfirmed ? `<span class="drawer-status-chip is-chosen">Elegida</span>` : `<span class="drawer-status-chip">Propuesta</span>`}
-          <span>${collab.category || "Actividad"}</span>
+          <span class="cat-text-${escapeHtmlSafe(collabCatKey)}">${escapeHtmlSafe(collab.category || collabCatMeta.label)}</span>
         </div>
       </div>
-      <button type="button" class="btn-vote-collab ${hasVoted ? "is-voted" : ""}" onclick="toggleVoteCollab(${collab.id})" title="${hasVoted ? "Quitar voto" : "Votar"}">&#9650; ${votes.length}</button>
+      <div class="drawer-vote-row">
+        <button type="button" class="btn-vote-collab ${hasVoted ? "is-voted" : ""}" data-vote-collab-id="${collab.id}" onclick="toggleVoteCollab(${collab.id})" title="${hasVoted ? "Quitar voto a favor" : "Votar a favor"}">&#9650; ${votes.length}</button>
+        <button type="button" class="btn-vote-collab is-downvote ${hasDownvoted ? "is-downvoted" : ""}" onclick="toggleDownvoteCollab(${collab.id})" title="${hasDownvoted ? "Quitar voto en contra" : "Votar en contra"}">&#9660; ${downvotes.length}</button>
+      </div>
     </div>
   `;
 
@@ -8688,10 +10867,8 @@ function renderPlanDetailDrawer() {
           <button type="button" class="plan-mini-btn ${isConfirmed ? "is-confirmed-btn" : ""}" onclick="setCollabDecisionStatus(${collab.id}, '${isConfirmed ? "proposed" : "confirmed"}')">
             ${isConfirmed ? "✓ Elegida" : "Marcar elegida"}
           </button>
-          <button type="button" class="plan-mini-btn" onclick="moveCollabOrder(${collab.id}, -1)" title="Subir orden">&#8593;</button>
-          <button type="button" class="plan-mini-btn" onclick="moveCollabOrder(${collab.id}, 1)" title="Bajar orden">&#8595;</button>
           <button type="button" class="plan-mini-btn is-cancel-btn" onclick="setCollabDecisionStatus(${collab.id}, 'cancelled')">Descartar</button>
-          ${canManage ? `<button type="button" class="plan-mini-btn is-cancel-btn" onclick="deleteCollaboration(${collab.id}); closePlanDetailDrawer();">Eliminar</button>` : ""}
+          ${canManage ? `<button type="button" class="plan-mini-btn is-cancel-btn" onclick="deleteCollab(${collab.id}); closePlanDetailDrawer();">Eliminar</button>` : ""}
         </div>
       </div>
     `;
@@ -8711,14 +10888,16 @@ function renderPlanDetailDrawer() {
             const vCount = (g.votes || []).length;
             const voted = Boolean(currentUser && (g.votes || []).some(v => (v || "").toLowerCase() === currentUser.email.toLowerCase()));
             const isMineOwner = Boolean(currentUser && (g.ownerEmail || "").toLowerCase() === currentUser.email.toLowerCase());
+            const safeGameId = escapeHtmlSafe(String(g.id || "").replace(/\\/g, "\\\\").replace(/'/g, "\\'"));
+            const safeGameIdHtml = escapeHtmlSafe(String(g.id || ""));
             return `
               <div class="drawer-flat-row">
                 <div class="drawer-flat-left">
-                  <button type="button" class="btn-vote-collab ${voted ? "is-voted" : ""}" onclick="toggleVoteBoardGame(${collab.id}, '${g.id}')">&#9650; ${vCount}</button>
-                  <span class="drawer-item-name">${g.name}</span>
+                  <button type="button" class="btn-vote-collab ${voted ? "is-voted" : ""}" onclick="toggleVoteBoardGame(${collab.id}, '${safeGameId}')">&#9650; ${vCount}</button>
+                  <span class="drawer-item-name">${escapeHtmlSafe(g.name)}</span>
                 </div>
-                <button type="button" class="clarity-claim-btn ${g.ownerName ? (isMineOwner ? "is-mine" : "is-claimed") : ""}" onclick="toggleClaimBoardGame(${collab.id}, '${g.id}')">
-                  ${g.ownerName ? (isMineOwner ? "✓ Lo llevo" : g.ownerName) : "Yo lo llevo"}
+                <button type="button" class="clarity-claim-btn ${g.ownerName ? (isMineOwner ? "is-mine" : "is-claimed") : ""}" data-claim-key="bg:${collab.id}:${safeGameIdHtml}" onclick="toggleClaimBoardGame(${collab.id}, '${safeGameId}')">
+                  ${g.ownerName ? (isMineOwner ? "✓ Lo llevo" : escapeHtmlSafe(g.ownerName)) : "Yo lo llevo"}
                 </button>
               </div>
             `;
@@ -8732,40 +10911,9 @@ function renderPlanDetailDrawer() {
     `;
   }
 
-  // Sub-hub de Dinámicas de Instagram (Reels)
+  // Sub-hub de Dinámicas de Instagram (Reels legibles y editables)
   if (collab.specialType === "instagram_hub") {
-    const reels = [...(collab.reels || [])].sort((a, b) => (b.votes || []).length - (a.votes || []).length);
-    html += `
-      <div class="drawer-section-block">
-        <div class="drawer-section-head">
-          <span>Reels propuestos (${reels.length})</span>
-          <span class="drawer-quiet-note">Mira y vota tus favoritos</span>
-        </div>
-        <div class="drawer-flat-list">
-          ${reels.map(r => {
-            const vCount = (r.votes || []).length;
-            const voted = Boolean(currentUser && (r.votes || []).some(v => (v || "").toLowerCase() === currentUser.email.toLowerCase()));
-            return `
-              <div class="drawer-flat-row">
-                <div class="drawer-flat-left">
-                  <button type="button" class="btn-vote-collab ${voted ? "is-voted" : ""}" onclick="toggleVoteInstagramReel(${collab.id}, '${r.id}')">&#9650; ${vCount}</button>
-                  <span class="drawer-item-name">${r.title}</span>
-                </div>
-                <div class="drawer-flat-right">
-                  <a href="${r.url}" target="_blank" rel="noopener noreferrer" class="clarity-link-btn">Ver &#8599;</a>
-                  ${drawerEditMode ? `<button type="button" class="plan-mini-btn" onclick="renameInstagramReel(${collab.id}, '${r.id}')">Nombrar</button>` : ""}
-                </div>
-              </div>
-            `;
-          }).join("")}
-        </div>
-        <form class="add-subitem-row" style="margin-top:10px; flex-wrap:wrap;" onsubmit="addInstagramReelOption(event, ${collab.id})">
-          <input type="url" id="newReelUrl_${collab.id}" class="add-subitem-input" placeholder="Pegar link de Instagram Reel..." required>
-          <input type="text" id="newReelTitle_${collab.id}" class="add-subitem-input" placeholder="Nombre corto (opcional)" style="max-width:160px;">
-          <button type="submit" class="btn btn-secondary btn-sm">+ Link</button>
-        </form>
-      </div>
-    `;
+    html += renderInstagramHub(collab, { context: "drawer" });
   }
 
   // Lista limpia de insumos de la actividad
@@ -8782,16 +10930,25 @@ function renderPlanDetailDrawer() {
       );
       const canJoinShared = isAllComplete && isClaimed && !isMineClaim;
       const nonEdible = isNonEdibleItem(item);
+      const itemCatKey = classifyUnifiedCategorySafe(item.name || "", {
+        sourceTitle: collab.title || "",
+        planCategory: collab.category || "",
+        isNonEdible: nonEdible
+      });
+      const itemCatMeta = getCategoryMetaSafe(itemCatKey);
       const portionHint = isFood && !nonEdible ? estimateConsumableFor13(item.name) : "";
-      const quietSub = [nonEdible ? "Sin costo" : "", portionHint].filter(Boolean).join(" · ");
+      const catSpan = `<span class="cat-text-${escapeHtmlSafe(itemCatKey)}">${escapeHtmlSafe(itemCatMeta.label)}</span>`;
+      const quietBits = [catSpan, nonEdible ? "Sin costo" : "", portionHint ? escapeHtmlSafe(portionHint) : ""].filter(Boolean);
       const claimersLabel = claimers.map(c => c.name).join(" + ");
       const isEditingItem = editingSubItem && editingSubItem.collabId === collab.id && String(editingSubItem.itemId) === String(item.id);
+      const safeItemIdAttr = escapeHtmlSafe(String(item.id || "").replace(/\\/g, "\\\\").replace(/'/g, "\\'"));
+      const safeItemIdHtml = escapeHtmlSafe(String(item.id || ""));
 
       if (isEditingItem) {
         return `
           <div class="drawer-flat-row">
-            <form class="edit-subitem-form" style="width:100%;" onsubmit="event.preventDefault(); saveEditSubItem(${collab.id}, '${item.id}');">
-              <input type="text" id="editSubItemInput_${collab.id}_${item.id}" class="edit-subitem-input" value="${item.name.replace(/"/g, '&quot;')}" required />
+            <form class="edit-subitem-form" style="width:100%;" onsubmit="event.preventDefault(); saveEditSubItem(${collab.id}, '${safeItemIdAttr}');">
+              <input type="text" id="editSubItemInput_${collab.id}_${safeItemIdHtml}" class="edit-subitem-input" value="${escapeHtmlSafe(item.name)}" required />
               <div class="edit-subitem-actions">
                 <button type="submit" class="btn-subitem-icon save" title="Guardar">&#10004;</button>
                 <button type="button" class="btn-subitem-icon cancel" onclick="cancelEditSubItem()" title="Cancelar">&#10005;</button>
@@ -8803,34 +10960,34 @@ function renderPlanDetailDrawer() {
 
       const editControlsHtml = drawerEditMode ? `
         <div class="drawer-item-edit-tools">
-          <button type="button" class="btn-toggle-non-edible" onclick="toggleItemNonEdible(${collab.id}, '${item.id}')" title="${nonEdible ? 'Marcar con costo' : 'Marcar sin costo ($0)'}">${nonEdible ? '$+' : '$0'}</button>
+          <button type="button" class="btn-toggle-non-edible" onclick="toggleItemNonEdible(${collab.id}, '${safeItemIdAttr}')" title="${nonEdible ? 'Marcar con costo' : 'Marcar sin costo ($0)'}">${nonEdible ? '$+' : '$0'}</button>
           ${canManage ? `
-            <button type="button" class="subitem-btn-icon move" onclick="openMoveSubItemModal(${collab.id}, '${item.id}')" title="Mover">&#8644;</button>
-            <button type="button" class="subitem-btn-icon edit" onclick="startEditSubItem(${collab.id}, '${item.id}')" title="Editar">&#9998;</button>
-            <button type="button" class="subitem-btn-icon delete" onclick="deleteSubItem(${collab.id}, '${item.id}')" title="Eliminar">&times;</button>
+            <button type="button" class="subitem-btn-icon move" onclick="openMoveSubItemModal(${collab.id}, '${safeItemIdAttr}')" title="Mover">&#8644;</button>
+            <button type="button" class="subitem-btn-icon edit" onclick="startEditSubItem(${collab.id}, '${safeItemIdAttr}')" title="Editar">&#9998;</button>
+            <button type="button" class="subitem-btn-icon delete" onclick="deleteSubItem(${collab.id}, '${safeItemIdAttr}')" title="Eliminar">&times;</button>
           ` : ""}
         </div>
       ` : "";
 
       let ctaHtml = "";
       if (isMineClaim) {
-        ctaHtml = `<button type="button" class="clarity-claim-btn is-mine" onclick="toggleClaimItem(${collab.id}, '${item.id}')" title="Clic para soltar">&#10003; Lo llevo</button>`;
+        ctaHtml = `<button type="button" class="clarity-claim-btn is-mine" data-claim-key="collab:${collab.id}:${safeItemIdHtml}" onclick="toggleClaimItem(${collab.id}, '${safeItemIdAttr}')" title="Clic para soltar">&#10003; Lo llevo</button>`;
       } else if (isClaimed) {
         ctaHtml = `
           <div class="drawer-flat-right">
-            <span class="clarity-claimed-name">${claimersLabel}</span>
-            ${canJoinShared ? `<button type="button" class="clarity-claim-btn is-subtle" onclick="toggleClaimItem(${collab.id}, '${item.id}')">+ Sumarme</button>` : ""}
+            <span class="clarity-claimed-name">${escapeHtmlSafe(claimersLabel)}</span>
+            ${canJoinShared ? `<button type="button" class="clarity-claim-btn is-subtle" data-claim-key="collab:${collab.id}:${safeItemIdHtml}" onclick="toggleClaimItem(${collab.id}, '${safeItemIdAttr}')">+ Sumarme</button>` : ""}
           </div>
         `;
       } else {
-        ctaHtml = `<button type="button" class="clarity-claim-btn" onclick="toggleClaimItem(${collab.id}, '${item.id}')">Yo lo llevo</button>`;
+        ctaHtml = `<button type="button" class="clarity-claim-btn" data-claim-key="collab:${collab.id}:${safeItemIdHtml}" onclick="toggleClaimItem(${collab.id}, '${safeItemIdAttr}')">Yo lo llevo</button>`;
       }
 
       return `
         <div class="drawer-flat-row ${isClaimed ? "is-covered" : ""}">
           <div class="drawer-item-info">
-            <span class="drawer-item-name">${item.name}</span>
-            ${quietSub ? `<span class="drawer-item-sub">${quietSub}</span>` : ""}
+            <span class="drawer-item-name">${escapeHtmlSafe(item.name)}</span>
+            ${quietBits.length ? `<span class="drawer-item-sub">${quietBits.join(" &middot; ")}</span>` : ""}
             ${editControlsHtml}
           </div>
           ${ctaHtml}
@@ -8839,7 +10996,7 @@ function renderPlanDetailDrawer() {
     }).join("");
 
     html += `
-      <div class="drawer-section-block">
+      <div id="drawerItemsSection" class="drawer-section-block drawer-items-section">
         <div class="drawer-section-head">
           <span>Qué se necesita (${claimedCount}/${items.length})</span>
         </div>
@@ -8847,7 +11004,7 @@ function renderPlanDetailDrawer() {
           ? `<p class="drawer-empty-note">Sin insumos todavía. Agrega uno abajo.</p>`
           : `<div class="drawer-flat-list">${itemsHtml}</div>`}
         ${drawerEditMode ? `
-          <form class="add-subitem-row" style="margin-top:12px;" onsubmit="addSubItemToPlan(event, ${collab.id})">
+          <form class="add-subitem-row" style="margin-top:12px;" onsubmit="addCustomSubItem(event, ${collab.id})">
             <input type="text" id="newSubItem_${collab.id}" class="add-subitem-input" placeholder="+ Agregar insumo o tarea..." required>
             <button type="submit" class="btn btn-secondary btn-sm">Agregar</button>
           </form>
@@ -8859,9 +11016,24 @@ function renderPlanDetailDrawer() {
   body.innerHTML = html;
 }
 
-function openPlanDetailDrawer(collabId) {
+function openActivityDetailDrawer(collabId, opts = {}) {
+  const options = typeof opts === "boolean" ? { editMode: opts } : (opts || {});
+  openPlanDetailDrawer(collabId, Boolean(options.editMode));
+  if (options.focusItems && typeof document !== "undefined") {
+    setTimeout(() => {
+      const body = document.getElementById("planDetailDrawerBody");
+      if (!body) return;
+      const target = document.getElementById("drawerItemsSection") || body.querySelector(".drawer-section-block");
+      if (target && typeof target.scrollIntoView === "function") {
+        target.scrollIntoView({ behavior: "smooth", block: "start" });
+      }
+    }, 70);
+  }
+}
+
+function openPlanDetailDrawer(collabId, startInEditMode = false) {
   activeDrawerCollabId = collabId;
-  drawerEditMode = false;
+  drawerEditMode = Boolean(startInEditMode);
   renderPlanDetailDrawer();
   const drawer = document.getElementById("planDetailDrawer");
   const backdrop = document.getElementById("planDetailDrawerBackdrop");
@@ -8892,37 +11064,31 @@ function closePlanDetailDrawer() {
 
 // --- QUÉ LLEVAR: CAPA 1 (LO QUE SÍ SE LLEVA: APROBADAS + BÁSICOS) + CAPA 2 (POTENCIALES SOLO VISTA PREVIA) ---
 const BRING_GROUPS = [
-  { key: "food",   label: "Comida",             hint: "Platillos y botanas" },
-  { key: "drinks", label: "Bebidas & hielo",    hint: "Para refrescar" },
-  { key: "fun",    label: "Juegos & sonido",    hint: "Equipo y dinámicas" },
-  { key: "basics", label: "Esenciales de casa", hint: "Seguros para los 12" }
+  { key: "food",      label: "Comida",              hint: "Platillos y botanas" },
+  { key: "drinks",    label: "Bebidas & hielo",     hint: "Para refrescar" },
+  { key: "basics",    label: "Esenciales de casa",  hint: "Seguros para los 12" },
+  { key: "fun",       label: "Juegos & ambiente",   hint: "Dinámicas y premios" },
+  { key: "equipment", label: "Equipo & logística",  hint: "Audio, luces y transporte" }
 ];
 
 function classifyBringEntry(e, plan) {
-  const n = (e.name || "").toLowerCase();
-  const drinksRe = /hielo|refresco|coca|soda|cerveza|chela|alcohol|ron\b|tequila|mezcal|vodka|agua|bebida|hielera|jugo|lim[oó]n/;
-  if (e.kind === "board_game") return "fun";
-  if (drinksRe.test(n)) return "drinks";
-  if (e.kind === "additional") return "basics";
-  const isFood = plan && ((plan.category || "").toLowerCase().includes("comida") || (plan.category || "").toLowerCase().includes("bebida"));
-  if (isFood) return "food";
-  return "fun";
+  return classifyUnifiedCategorySafe(e && e.name ? e.name : "", {
+    kind: e && e.kind ? e.kind : "",
+    sourceTitle: plan ? plan.title : (e && e.sourceTitle ? e.sourceTitle : ""),
+    planCategory: plan ? plan.category : "",
+    isNonEdible: Boolean(e && (e.nonEdible || e.isNonEdible))
+  });
 }
 
-function renderUnifiedBringList() {
-  const listEl = document.getElementById("unifiedBringList");
-  const badgeEl = document.getElementById("bringMissingBadge");
-  const statsEl = document.getElementById("bringProgressStats");
-  const fillEl = document.getElementById("bringProgressFill");
-  const filterBar = document.getElementById("bringFilterBar");
+let bringSuggestionsVisible = false;
 
+function buildConfirmedBringEntries() {
   const activePlans = (collaborations || []).filter(c => c.decisionStatus !== "cancelled");
   const confirmedPlans = activePlans.filter(c => c.decisionStatus === "confirmed");
   const pendingPlans = activePlans
     .filter(c => c.decisionStatus !== "confirmed")
     .sort((a, b) => (b.votes || []).length - (a.votes || []).length);
 
-  const { approve } = getDecisionVoteThresholds();
   const myEmail = (currentUser && currentUser.email || "").toLowerCase();
   const myName = (currentUser && currentUser.name || "").toLowerCase();
   const matchesMe = (cl) => Boolean(
@@ -8932,7 +11098,6 @@ function renderUnifiedBringList() {
     )
   );
 
-  // CAPA 1: Solo lo que SÍ se lleva (actividades aprobadas + básicos seguros de la casa)
   const confirmedEntries = [];
   let totalSlots = 0;
   let filledSlots = 0;
@@ -8946,15 +11111,19 @@ function renderUnifiedBringList() {
       const claimers = getItemClaimers(it);
       const isCovered = claimers.length > 0;
       const nonEdible = isNonEdibleItem(it);
+      const estimatedCost = nonEdible ? 0 : getEffectiveItemCostMXN("collab", c.id, it);
       totalSlots += 1;
       if (isCovered) filledSlots += 1;
       const entry = {
         kind: "collab_item", name: it.name, sourceTitle: c.title, timeTag,
         collabId: c.id, itemId: it.id, claimers, targetQty: 1,
         remaining: isCovered ? 0 : 1, isCovered, isMine: claimers.some(matchesMe),
-        nonEdible, qtyHint: isFood && !nonEdible ? estimateConsumableFor13(it.name) : ""
+        nonEdible, isNonEdible: nonEdible, estimatedCost,
+        decisionStatus: c.decisionStatus,
+        qtyHint: isFood && !nonEdible ? estimateConsumableFor13(it.name) : ""
       };
       entry.group = classifyBringEntry(entry, c);
+      entry.categoryGroup = entry.group;
       confirmedEntries.push(entry);
     });
 
@@ -8968,9 +11137,12 @@ function renderUnifiedBringList() {
         claimers: isCovered ? [{ name: bg.ownerName, email: bg.ownerEmail || "" }] : [],
         targetQty: 1, remaining: isCovered ? 0 : 1, isCovered,
         isMine: Boolean(currentUser && (bg.ownerEmail || "").toLowerCase() === myEmail),
-        nonEdible: true, qtyHint: ""
+        nonEdible: true, isNonEdible: true, estimatedCost: 0,
+        decisionStatus: c.decisionStatus,
+        qtyHint: ""
       };
       entry.group = "fun";
+      entry.categoryGroup = "fun";
       confirmedEntries.push(entry);
     });
   });
@@ -8983,17 +11155,186 @@ function renderUnifiedBringList() {
     const remaining = Math.max(0, targetQty - claimers.length);
     const isCovered = remaining === 0;
     const isMine = claimers.some(matchesMe);
+    const nonEdible = isNonEdibleItem(add);
+    const totalEst = nonEdible ? 0 : getEffectiveItemCostMXN("add", null, add);
+    const perSlotCost = nonEdible ? 0 : Math.round(totalEst / targetQty);
     totalSlots += targetQty;
     filledSlots += Math.min(claimers.length, targetQty);
     const entry = {
       kind: "additional", name: add.name, sourceTitle: "Básico seguro", timeTag: "",
-      itemId: add.id, claimers, targetQty, remaining, isCovered, isMine,
+      collabId: null, itemId: add.id, claimers, targetQty, remaining, isCovered, isMine,
       canJoinExtra: allBasicsMet && isCovered && !isMine,
-      nonEdible: isNonEdibleItem(add), qtyHint: add.qtyHint || ""
+      nonEdible, isNonEdible: nonEdible, estimatedCost: perSlotCost,
+      isBasic: true,
+      qtyHint: add.qtyHint || ""
     };
     entry.group = classifyBringEntry(entry, null);
+    entry.categoryGroup = entry.group;
     confirmedEntries.push(entry);
   });
+
+  return { confirmedPlans, pendingPlans, confirmedEntries, totalSlots, filledSlots };
+}
+
+function updateBringPersonalMeter(fin) {
+  const personalStatsEl = document.getElementById("bringPersonalStats");
+  const personalFillEl = document.getElementById("bringPersonalFill");
+  if (!personalStatsEl && !personalFillEl) return;
+
+  const fairShare = Math.round(fin.referenceShare || 0);
+  if (!currentUser) {
+    if (personalStatsEl) personalStatsEl.textContent = `Cuota ref.: $${fairShare} MXN`;
+    if (personalFillEl) personalFillEl.style.width = "0%";
+    return;
+  }
+
+  const myEmail = (currentUser.email || "").toLowerCase();
+  const myFin = (fin.members || []).find(m => m && m.user && (m.user.email || "").toLowerCase() === myEmail) || null;
+  const mySpend = Math.round(myFin ? myFin.effectiveSpend : 0);
+  const pct = fairShare > 0 ? Math.min(100, Math.round((mySpend / fairShare) * 100)) : (mySpend > 0 ? 100 : 0);
+  if (personalStatsEl) personalStatsEl.textContent = `$${mySpend} / $${fairShare} MXN`;
+  if (personalFillEl) personalFillEl.style.width = `${pct}%`;
+}
+
+function closeBringSuggestions() {
+  bringSuggestionsVisible = false;
+  const box = document.getElementById("bringSuggestionsBox");
+  if (box) {
+    box.classList.add("hidden");
+    box.innerHTML = "";
+  }
+}
+
+function claimSuggestedBringItem(kind, collabId, itemId) {
+  if (!requireAuth()) return;
+  if (kind === "additional") {
+    toggleClaimAdditional(itemId);
+  } else if (kind === "board_game") {
+    toggleClaimBoardGame(collabId, itemId);
+  } else {
+    toggleClaimItem(collabId, itemId);
+  }
+}
+
+function renderBringSuggestionsBox() {
+  const box = document.getElementById("bringSuggestionsBox");
+  if (!box) return;
+  if (!bringSuggestionsVisible || !currentUser) {
+    box.classList.add("hidden");
+    box.innerHTML = "";
+    return;
+  }
+
+  const recMod = window.PosadaModules && window.PosadaModules.BringRecommender;
+  if (!recMod || typeof recMod.suggestItemsForMember !== "function") return;
+
+  const fin = computePosadaFinanceAndTiers();
+  const myEmail = (currentUser.email || "").toLowerCase();
+  const myFin = (fin.members || []).find(m => m && m.user && (m.user.email || "").toLowerCase() === myEmail) || {
+    effectiveSpend: 0,
+    estimatedCost: 0,
+    communityPaid: 0
+  };
+  const { confirmedEntries } = buildConfirmedBringEntries();
+
+  const res = recMod.suggestItemsForMember({
+    memberFinance: {
+      fairShare: fin.referenceShare,
+      referenceShare: fin.referenceShare,
+      effectiveSpend: myFin.effectiveSpend,
+      estimatedCost: myFin.estimatedCost,
+      communityPaid: myFin.communityPaid
+    },
+    unclaimedItems: confirmedEntries.map(e => ({
+      ...e,
+      id: e.itemId
+    })),
+    maxSuggestions: 2
+  });
+
+  box.classList.remove("hidden");
+  if (!res.suggestions || res.suggestions.length === 0) {
+    box.innerHTML = `
+      <div class="bring-suggestions-head">
+        <strong>Todo cubierto por ahora</strong>
+        <button type="button" class="modal-close-btn" onclick="closeBringSuggestions()" title="Cerrar sugerencias">&times;</button>
+      </div>
+      <p style="font-size:0.8rem; color:var(--ink-secondary); margin:0;">No quedan insumos sin asignar en actividades confirmadas ni básicos.</p>
+    `;
+    return;
+  }
+
+  const gapBadge = res.gapMxn > 0
+    ? `Te faltan ~$${res.gapMxn} MXN para alcanzar la cuota ($${res.fairShare} MXN)`
+    : `Cuota cubierta ($${res.currentTotal}/$${res.fairShare} MXN) · Apoyo voluntario`;
+
+  box.innerHTML = `
+    <div class="bring-suggestions-head">
+      <div>
+        <strong>Sugerencias para ${escapeHtmlSafe(currentUser.name)}</strong>
+        <span style="display:block;">${gapBadge}</span>
+      </div>
+      <button type="button" class="modal-close-btn" onclick="closeBringSuggestions()" title="Cerrar sugerencias">&times;</button>
+    </div>
+    <div class="bring-suggestions-list">
+      ${res.suggestions.map(s => {
+        const safeId = escapeHtmlSafe(String(s.id)).replace(/'/g, "&#39;");
+        const collabArg = s.collabId ? JSON.stringify(s.collabId).replace(/"/g, "&quot;") : "null";
+        const costTag = s.isNonEdible ? "$0 MXN" : `~$${s.estimatedCost} MXN`;
+        const catKey = s.categoryGroup || s.group || classifyUnifiedCategorySafe(s.name, { kind: s.kind, sourceTitle: s.sourceTitle, isNonEdible: s.isNonEdible });
+        const catMeta = getCategoryMetaSafe(catKey);
+        return `
+          <div class="bring-suggestion-card cat-${escapeHtmlSafe(catKey)}">
+            <div class="bring-suggestion-info">
+              <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+                <strong>${escapeHtmlSafe(s.name)}</strong>
+                <span class="cat-badge cat-${escapeHtmlSafe(catKey)}">${escapeHtmlSafe(catMeta.label)}</span>
+              </div>
+              <span>${escapeHtmlSafe(s.sourceTitle)}${s.timeTag ? ` · ${escapeHtmlSafe(s.timeTag)}` : ""} · ${costTag}</span>
+              <span>${escapeHtmlSafe(s.reason)}</span>
+            </div>
+            <button type="button" class="clarity-claim-btn" onclick="claimSuggestedBringItem('${escapeHtmlSafe(s.kind)}', ${collabArg}, '${safeId}')">Yo lo llevo</button>
+          </div>
+        `;
+      }).join("")}
+    </div>
+  `;
+}
+
+function requestBringSuggestions() {
+  if (!requireAuth()) return;
+  bringSuggestionsVisible = true;
+  renderBringSuggestionsBox();
+}
+
+function renderBringTab() {
+  renderUnifiedBringList();
+}
+
+function renderUnifiedBringList() {
+  const listEl = document.getElementById("unifiedBringList");
+  const legendEl = document.getElementById("bringCategoryLegend");
+  const badgeEl = document.getElementById("bringMissingBadge");
+  const statsEl = document.getElementById("bringProgressStats");
+  const fillEl = document.getElementById("bringProgressFill");
+  const filterBar = document.getElementById("bringFilterBar");
+
+  if (legendEl) {
+    legendEl.innerHTML = renderCategoryLegendHtml();
+  }
+
+  const fin = computePosadaFinanceAndTiers();
+  updateBringPersonalMeter(fin);
+
+  const {
+    confirmedPlans,
+    pendingPlans,
+    confirmedEntries,
+    totalSlots,
+    filledSlots
+  } = buildConfirmedBringEntries();
+
+  const { approve } = getDecisionVoteThresholds();
 
   // CAPA 2: Potenciales (propuestas aún en votación — solo vista previa, NO inflan el contador)
   const potentialGroups = pendingPlans.map(c => {
@@ -9035,10 +11376,18 @@ function renderUnifiedBringList() {
     });
   }
 
+  if (bringSuggestionsVisible) {
+    renderBringSuggestionsBox();
+  }
+
   if (!listEl) return;
 
   const renderRow = (e) => {
-    const safeId = String(e.itemId).replace(/'/g, "\\'");
+    const safeId = escapeHtmlSafe(String(e.itemId).replace(/\\/g, "\\\\").replace(/'/g, "\\'"));
+    const safeIdHtml = escapeHtmlSafe(String(e.itemId));
+    const claimKey = e.kind === "additional"
+      ? `add:${safeIdHtml}`
+      : (e.kind === "board_game" ? `bg:${e.collabId}:${safeIdHtml}` : `collab:${e.collabId}:${safeIdHtml}`);
     const action = e.kind === "additional"
       ? `toggleClaimAdditional('${safeId}')`
       : (e.kind === "board_game" ? `toggleClaimBoardGame(${e.collabId}, '${safeId}')` : `toggleClaimItem(${e.collabId}, '${safeId}')`);
@@ -9050,16 +11399,21 @@ function renderUnifiedBringList() {
     if (e.targetQty > 1) bits.push(e.remaining > 0 ? `Falta${e.remaining === 1 ? "" : "n"} ${e.remaining} de ${e.targetQty}` : `${e.claimers.length}/${e.targetQty}`);
 
     let btn;
-    if (e.isMine) btn = `<button type="button" class="clarity-claim-btn is-mine" onclick="${action}" title="Clic para liberar">&#10003; Lo llevo</button>`;
-    else if (!e.isCovered) btn = `<button type="button" class="clarity-claim-btn" onclick="${action}">Yo lo llevo</button>`;
-    else if (e.canJoinExtra) btn = `<button type="button" class="clarity-claim-btn is-subtle" onclick="${action}">+ Sumarme</button>`;
-    else btn = `<span class="bring-covered-check">&#10003; ${e.claimers.map(c => c.name).join(", ")}</span>`;
+    if (e.isMine) btn = `<button type="button" class="clarity-claim-btn is-mine" data-claim-key="${claimKey}" onclick="${action}" title="Clic para liberar">&#10003; Lo llevo</button>`;
+    else if (!e.isCovered) btn = `<button type="button" class="clarity-claim-btn" data-claim-key="${claimKey}" onclick="${action}">Yo lo llevo</button>`;
+    else if (e.canJoinExtra) btn = `<button type="button" class="clarity-claim-btn is-subtle" data-claim-key="${claimKey}" onclick="${action}">+ Sumarme</button>`;
+    else btn = `<span class="bring-covered-check">&#10003; ${escapeHtmlSafe(e.claimers.map(c => c.name).join(", "))}</span>`;
 
+    const catKey = e.group || classifyBringEntry(e, null);
+    const catMeta = getCategoryMetaSafe(catKey);
     return `
-      <div class="clarity-bring-row ${e.isCovered ? "is-covered" : "is-missing"}">
+      <div class="clarity-bring-row cat-${escapeHtmlSafe(catKey)} ${e.isCovered ? "is-covered" : "is-missing"}">
         <div class="clarity-bring-left">
-          <span class="clarity-bring-name">${e.name}</span>
-          ${bits.length ? `<div class="clarity-bring-sub"><span>${bits.join(" · ")}</span></div>` : ""}
+          <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+            <span class="clarity-bring-name">${escapeHtmlSafe(e.name)}</span>
+            <span class="cat-badge cat-${escapeHtmlSafe(catKey)}">${escapeHtmlSafe(catMeta.label)}</span>
+          </div>
+          ${bits.length ? `<div class="clarity-bring-sub"><span>${escapeHtmlSafe(bits.join(" · "))}</span></div>` : ""}
         </div>
         <div class="clarity-bring-right">${btn}</div>
       </div>
@@ -9079,9 +11433,9 @@ function renderUnifiedBringList() {
     ? `<div class="bring-awaiting-banner">
          <div>
            <strong>Lo que sí se lleva ahora: básicos de la casa</strong>
-           <span>Cuando una propuesta llegue a ${approve} votos en Itinerario, sus insumos aparecerán aquí automáticamente.</span>
+           <span>Cuando una propuesta llegue a ${approve} votos en Decidir, sus insumos aparecerán aquí automáticamente.</span>
          </div>
-         <button type="button" class="bring-awaiting-btn" onclick="setPlanSubView('itinerary')">Ir a votar &rarr;</button>
+         <button type="button" class="bring-awaiting-btn" onclick="setActiveMainTab('tab-decide')">Ir a votar &rarr;</button>
        </div>`
     : `<div class="bring-layer-kicker">
          <strong>Lo que sí se lleva</strong>
@@ -9095,11 +11449,14 @@ function renderUnifiedBringList() {
     const done = groupAll.filter(e => e.isCovered).length;
     const gpct = groupAll.length ? Math.round((done / groupAll.length) * 100) : 0;
     return `
-      <section class="bring-subgroup">
+      <section class="bring-subgroup cat-${escapeHtmlSafe(g.key)}">
         <header class="bring-subgroup-head">
           <div class="bring-subgroup-title">
-            <strong>${g.label}</strong>
-            <span>${g.hint}</span>
+            <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+              <strong>${escapeHtmlSafe(g.label)}</strong>
+              <span class="cat-badge cat-${escapeHtmlSafe(g.key)}">${escapeHtmlSafe(getCategoryMetaSafe(g.key).label)}</span>
+            </div>
+            <span>${escapeHtmlSafe(g.hint)}</span>
           </div>
           <div class="bring-subgroup-meter">
             <span class="bring-subgroup-count">${done}/${groupAll.length}</span>
@@ -9133,13 +11490,13 @@ function renderUnifiedBringList() {
             <div class="bring-potential-group">
               <div class="bring-potential-head">
                 <div class="bring-potential-title">
-                  <strong>${pg.title}</strong>
-                  <span>${pg.timeTag} &middot; ${pg.votesCount}/${approve} votos</span>
+                  <strong>${escapeHtmlSafe(pg.title)}</strong>
+                  <span>${escapeHtmlSafe(pg.timeTag)} &middot; ${pg.votesCount}/${approve} votos</span>
                 </div>
                 <button type="button" class="bring-potential-vote-btn" onclick="openPlanDetailDrawer(${pg.id})">Ver / Votar &rarr;</button>
               </div>
               <div class="bring-potential-chips">
-                ${pg.items.map(name => `<span class="bring-potential-chip">${name}</span>`).join("")}
+                ${pg.items.map(name => `<span class="bring-potential-chip">${escapeHtmlSafe(name)}</span>`).join("")}
               </div>
             </div>
           `).join("")}
@@ -9148,7 +11505,16 @@ function renderUnifiedBringList() {
     `
     : "";
 
-  listEl.innerHTML = `<div class="bring-guided-stack">${confirmedBanner}${groupsHtml || `<div class="clarity-empty-state">${emptyMsg}</div>`}${potentialsHtml}</div>`;
+  const yetiPersonalHtml = (bringFilter === "mine" && currentUser)
+    ? `
+      <div class="bring-yeti-card" role="note" aria-label="Recordatorio personal obligatorio">
+        <strong>Mi Termo / YETI</strong>
+        <span>obligatorio &middot; $0 MXN</span>
+      </div>
+    `
+    : "";
+
+  listEl.innerHTML = `<div class="bring-guided-stack">${yetiPersonalHtml}${confirmedBanner}${groupsHtml || `<div class="clarity-empty-state">${emptyMsg}</div>`}${potentialsHtml}</div>`;
 }
 
 // Cerrar panel lateral con tecla Escape
@@ -9164,5 +11530,35 @@ window.setPlanSubView = setPlanSubView;
 window.setBringFilter = setBringFilter;
 window.toggleDrawerEditMode = toggleDrawerEditMode;
 window.openPlanDetailDrawer = openPlanDetailDrawer;
+window.openActivityDetailDrawer = openActivityDetailDrawer;
 window.closePlanDetailDrawer = closePlanDetailDrawer;
+window.shareOrDownloadVisualSummary = shareOrDownloadVisualSummary;
+window.exportVisualSummaryPng = exportVisualSummaryPng;
+window.renderInstagramHub = renderInstagramHub;
+window.editInstagramReelDesc = editInstagramReelDesc;
+window.saveInstagramReelDesc = saveInstagramReelDesc;
+window.cancelEditInstagramReelDesc = cancelEditInstagramReelDesc;
+window.triggerReactiveButton = triggerReactiveButton;
+window.checkAndNotifyNewAchievements = checkAndNotifyNewAchievements;
+window.sanitizeActivityVotes = sanitizeActivityVotes;
 window.setPlanLayoutMode = (m) => setPlanSubView(m === "bring" ? "bring" : "itinerary");
+window.setActiveMainTab = setActiveMainTab;
+window.toggleOrganizeScheduleModeAction = toggleOrganizeScheduleModeAction;
+window.requestBringSuggestions = requestBringSuggestions;
+window.closeBringSuggestions = closeBringSuggestions;
+window.claimSuggestedBringItem = claimSuggestedBringItem;
+window.setBudgetOverride = setBudgetOverride;
+window.copySettlementText = copySettlementText;
+window.copyVisualSummaryText = copyVisualSummaryText;
+window.copyMySummaryText = copyMySummaryText;
+window.selectStudioPart = selectStudioPart;
+window.renderCrewAvatarBoard = renderCrewAvatarBoard;
+window.renderCarsSection = renderCarsSection;
+window.renderContestSubmissions = renderContestSubmissions;
+window.renderContestRewards = renderContestRewards;
+window.renderHeaderMiniProfile = renderHeaderMiniProfile;
+window.updateNavUserBadge = updateNavUserBadge;
+window.renderDecideBoard = renderDecideBoard;
+window.renderBringTab = renderBringTab;
+window.deleteCollaboration = deleteCollab;
+window.addSubItemToPlan = addCustomSubItem;
