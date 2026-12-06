@@ -69,13 +69,13 @@ const DEFAULT_ATTENDEES = [
   { id: 1,  name: "Roybolas",  email: "reyvelljk87@gmail.com",          pinHash: null, attendance: "pending", travelMode: null, puedo_dar_coche: 0, robot: createBotConfig(38,  0, 1,  1, 0, 4, 0) },
   { id: 2,  name: "Tito",      email: "titorvc08@gmail.com",            pinHash: null, attendance: "pending", travelMode: null, puedo_dar_coche: 0, robot: createBotConfig(198, 2, 0,  0, 1, 0, 1) },
   { id: 3,  name: "Diarrea",   email: "fjvc091002@gmail.com",           pinHash: null, attendance: "pending", travelMode: null, puedo_dar_coche: 0, robot: createBotConfig(332, 1, 11, 3, 6, 4, 0) },
-  { id: 4,  name: "Luis",      email: "mendoza.lpinzon@gmail.com",      pinHash: null, attendance: "pending", travelMode: null, puedo_dar_coche: 0, robot: createBotConfig(350, 3, 2,  0, 2, 1, 0) },
-  { id: 5,  name: "Alex",      email: "alejandroaltamiranopuc@gmail.com",pinHash: null, attendance: "pending", travelMode: null, puedo_dar_coche: 0, robot: createBotConfig(265, 0, 4,  4, 4, 4, 2) },
+  { id: 4,  name: "Luis",      email: "mendoza.lpinzon@gmail.com",      pinHash: null, attendance: "pending", travelMode: "driver", puedo_dar_coche: 1, robot: createBotConfig(350, 3, 2,  0, 2, 1, 0) },
+  { id: 5,  name: "Alex",      email: "alejandroaltamiranopuc@gmail.com",pinHash: null, attendance: "pending", travelMode: "driver", puedo_dar_coche: 1, robot: createBotConfig(265, 0, 4,  4, 4, 4, 2) },
   { id: 6,  name: "Joserik",   email: "joserikb@gmail.com",             pinHash: null, attendance: "pending", travelMode: null, puedo_dar_coche: 0, robot: createBotConfig(22,  4, 5,  5, 5, 0, 0) },
   { id: 9,  name: "Papaddzul", email: "danielitoestabonito16@gmail.com",pinHash: null, attendance: "pending", travelMode: null, puedo_dar_coche: 0, robot: createBotConfig(162, 1, 3,  2, 3, 2, 0) },
   { id: 10, name: "César",     email: "cesar.amigo@posadachelem.com",   pinHash: null, attendance: "pending", travelMode: null, puedo_dar_coche: 0, robot: createBotConfig(140, 2, 8,  6, 3, 2, 1) },
   { id: 12, name: "Noé",       email: "noe.amigo@posadachelem.com",     pinHash: null, attendance: "pending", travelMode: null, puedo_dar_coche: 0, robot: createBotConfig(45,  1, 10, 2, 5, 0, 2) },
-  { id: 1795018647356, name: "Otis",      email: "alberto34188@gmail.com",         pinHash: null, attendance: "seen", travelMode: "driver", puedo_dar_coche: 1, robot: createBotConfig(150, 0, 1, 0, 3, 2, 0) },
+  { id: 1796494192623, name: "Otis",      email: "albertocarlos34188@gmail.com",   pinHash: null, attendance: "seen", travelMode: "driver", puedo_dar_coche: 1, robot: createBotConfig(150, 0, 1, 0, 3, 2, 0) },
   { id: 1795137186754, name: "Shalom",    email: "ayorasuasteandresmiguel@gmail.com",pinHash: null, attendance: "seen", travelMode: null, puedo_dar_coche: 0, robot: createBotConfig(51, 1, 3, 2, 1, 0, 0) },
   { id: 1795022352684, name: "Alpaquiña", email: "aldopantoja2002@gmail.com",       pinHash: null, attendance: "seen", travelMode: null, puedo_dar_coche: 0, robot: createBotConfig(166, 0, 1, 0, 3, 2, 0) }
 ];
@@ -1234,13 +1234,14 @@ function checkAndNotifyNewAchievements() {
   }
 }
 
-// Perfiles redundantes eliminados (conservando Otis, Alpaquiña y Shalom)
-const REMOVED_ATTENDEE_IDS = new Set([8, 11, 13, 1795019785482]);
+// Perfiles redundantes eliminados (conservando Otis albertocarlos34188@gmail.com, Alpaquiña y Shalom)
+const REMOVED_ATTENDEE_IDS = new Set([8, 11, 13, 1795019785482, 1795018647356]);
 const REMOVED_ATTENDEE_EMAILS = new Set([
   "cplus.lat@gmail.com",
   "aldo.amigo@posadachelem.com",
   "andres.amigo@posadachelem.com",
-  "ayorasuasteandresmiguel@gmai.com"
+  "ayorasuasteandresmiguel@gmai.com",
+  "alberto34188@gmail.com"
 ]);
 const REMOVED_ATTENDEE_NAMES = new Set(["beto", "aldo", "andrés", "andres"]);
 
@@ -1895,12 +1896,17 @@ function jumpToSection(elementId) {
   setTimeout(() => el.scrollIntoView({ behavior: "smooth", block: "start" }), 40);
 }
 
+let lastPusioOpenTs = 0;
+
 function togglePusioChat(forceState) {
   const panel = document.getElementById("pusioFloatingChat");
   const btn = document.getElementById("btnTogglePusioChat");
   if (!panel) return;
   const isCurrentlyOpen = panel.classList.contains("is-open");
   const shouldOpen = typeof forceState === "boolean" ? forceState : !isCurrentlyOpen;
+  if (shouldOpen) {
+    lastPusioOpenTs = Date.now();
+  }
   panel.classList.toggle("is-open", shouldOpen);
   panel.setAttribute("aria-hidden", shouldOpen ? "false" : "true");
   if (btn) {
@@ -1919,6 +1925,8 @@ document.addEventListener("click", (e) => {
   const root = document.getElementById("pusioFloatingRoot");
   const panel = document.getElementById("pusioFloatingChat");
   if (!root || !panel || !panel.classList.contains("is-open")) return;
+  if (Date.now() - lastPusioOpenTs < 150) return;
+  if (e.target && typeof e.target.closest === "function" && e.target.closest(".clarity-propose-btn, [data-pusio-trigger]")) return;
   if (!root.contains(e.target)) {
     togglePusioChat(false);
   }
@@ -1936,7 +1944,10 @@ document.addEventListener("keydown", (e) => {
   }
 });
 
-function focusPusioWithPrompt(prefix = "") {
+function focusPusioWithPrompt(prefix = "", evt = null) {
+  if (evt && typeof evt.stopPropagation === "function") {
+    evt.stopPropagation();
+  }
   togglePusioChat(true);
   const input = document.getElementById("agendaProposalInput");
   setTimeout(() => {
@@ -10638,7 +10649,7 @@ function renderChronologicalBoard() {
               </div>
             `;
           }).join("")
-        : `<div class="itinerary-pending-empty">No hay propuestas abiertas aquí. <button type="button" class="subm-inline-link" onclick="focusPusioWithPrompt('')">+ Proponer una opción</button></div>`;
+        : `<div class="itinerary-pending-empty">No hay propuestas abiertas aquí. <button type="button" class="subm-inline-link" data-pusio-trigger="1" onclick="focusPusioWithPrompt('', event)">+ Proponer una opción</button></div>`;
 
       decideBox.innerHTML = `
         <div class="itinerary-section-kicker">
